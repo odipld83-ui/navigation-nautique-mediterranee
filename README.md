@@ -17,8 +17,10 @@ Les fonds sont chargés en ligne à la demande : OpenStreetMap (contexte), OpenS
 
 Les données utilisateur sont enregistrées dans la base IndexedDB du navigateur sur l’appareil. Exportez régulièrement un fichier JSON pour en conserver une copie. L’application nécessite HTTPS pour le GPS, l’installation PWA et le service worker.
 
-## Publication
+## Première publication sur GitHub Pages
 
-Le workflow GitHub Actions de ce dépôt publie le contenu statique à l’adresse :
+Une activation initiale est nécessaire : l’installation GitHub utilisée pour créer le dépôt ne dispose pas du droit d’activer Pages. Dans **Settings → Pages** du dépôt, sélectionnez **GitHub Actions** comme source de publication. Ensuite, relancez le workflow **Publier sur GitHub Pages** dans l’onglet **Actions**. Les mises à jour de `main` seront publiées automatiquement.
+
+L’adresse du site est :
 
 `https://odipld83-ui.github.io/navigation-nautique-mediterranee/`
