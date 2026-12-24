@@ -1,4 +1,4 @@
-# DSC nav — Navigation nautique
+# DSC Nav — Navigation nautique
 
 Application web progressive (PWA), adaptée au tactile et à la zone Méditerranée Espagne–Italie. Le dépôt est publié automatiquement sur GitHub Pages à chaque mise à jour de `main`.
 

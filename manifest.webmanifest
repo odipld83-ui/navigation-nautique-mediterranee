@@ -1,6 +1,6 @@
 {
-  "name": "DSC nav — Navigation nautique",
-  "short_name": "DSC nav",
+  "name": "DSC Nav — Navigation nautique",
+  "short_name": "DSC Nav",
   "description": "Outils nautiques, GPS et bathymétrie ouverte pour la Méditerranée.",
   "start_url": "./",
   "scope": "./",
