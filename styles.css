@@ -133,3 +133,40 @@
   .top-actions .button{padding:7px 5px;font-size:9px}
   .top-actions .icon-button{padding:5px 6px}
 }
+
+/* Repères colorés du tableau de bord */
+.side-panel{background:linear-gradient(160deg,#102542,#0a1c30 65%)}
+.tabs{background:#0d2238;border-color:#263e5a}
+.tab{color:#c3d3e2}
+.tab.active{background:#315dd4;color:#fff;box-shadow:0 4px 14px #2957d54d}
+.panel-size-toggle{background:#1c3c5a;border-color:#57758d;color:#eef8ff}
+.dashboard-heading{position:relative;overflow:hidden;padding:18px;border:1px solid #6498f6;border-radius:17px;background:linear-gradient(120deg,#285fd5,#3d4ec0 65%,#634cb8);box-shadow:0 8px 24px #05152e55}
+.dashboard-heading>div{position:relative;z-index:1}
+.dashboard-heading .eyebrow{color:#d8f6ff}
+.dashboard-heading h1{font-size:24px;color:#fff}
+.dashboard-heading .panel-subtitle{color:#e2edff}
+.dashboard-emblem{display:grid;place-items:center;flex:none;width:64px;height:64px;margin-left:10px;border:1px solid #ffffff66;border-radius:50%;background:#ffffff20;color:#fff1b1;font-size:30px;box-shadow:0 0 0 10px #ffffff12}
+#nav-panel .card{padding:16px;border-radius:16px;box-shadow:0 8px 20px #06132355}
+#nav-panel .card-top{margin-bottom:10px}
+#nav-panel .card-top .eyebrow{font-size:10px;font-weight:700;letter-spacing:1px;color:#e4efff}
+#nav-panel .card-top .eyebrow::before{width:32px;height:32px;border-radius:10px;background:#ffffff2b;color:#fff;font-size:17px}
+#nav-panel .nav-card-title{margin:0 0 5px;color:#fff;font-size:17px;letter-spacing:-.3px}
+.destination-card{background:linear-gradient(135deg,#145d8d,#164478);border-color:#428dc1}
+.route-card{background:linear-gradient(135deg,#58428e,#382c72);border-color:#8b77c5}
+.compass-card{background:linear-gradient(135deg,#12695f,#124e59);border-color:#4cad9c}
+#nav-panel .target-empty,#nav-panel .list-empty,#nav-panel .small,#nav-panel .guide-row small{color:#e1eaf3;line-height:1.55}
+#nav-panel .target-empty{padding:2px 0 0}
+#nav-panel .route-card .small{margin-bottom:0}
+#nav-panel .text-button{padding:7px 9px;border-radius:9px;background:#ffffff24;color:#fff;white-space:nowrap}
+#nav-panel .route-name small{color:#e1eaf3}
+#nav-panel .tiny-button{border-color:#ffffff4d;background:#131d4480;color:#fff}
+#nav-panel .target-grid>div{background:#092c56;border-color:#82c6ed66}
+#nav-panel .target-grid span{color:#c7e9fa}
+#nav-panel .mini-compass{border-color:#a6f6d8;background:radial-gradient(circle,#3caa91,#125552);box-shadow:0 0 0 5px #b1ffdd24}
+#nav-panel .guide-row strong{color:#d9ffed}
+#nav-panel #guide-state{padding:5px 8px;border-radius:12px;background:#092d3d80;color:#e5fff7;font-size:10px}
+.bottom-readout{background:linear-gradient(110deg,#102a49,#143a55)}
+.bottom-readout .readout-position .readout-label{color:#a6d9ff}
+.bottom-readout .readout-motion .readout-label{color:#ffd49f}
+.bottom-readout .readout-drift .readout-label{color:#b9f4d0}
+.compass-button{border-color:#779def;background:#304f95;color:#fff}
