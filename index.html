@@ -7,14 +7,14 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=map-tools-20261224-1">
-    <title>Cap Méditerranée — Navigation nautique</title>
+    <link rel="stylesheet" href="./styles.css?v=dsc-nav-1">
+    <title>DSC nav — Navigation nautique</title>
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="./" aria-label="Cap Méditerranée, accueil">
+      <a class="brand" href="./" aria-label="DSC nav, accueil">
         <span class="brand-mark">✦</span>
-        <span><strong>CAP MÉDITERRANÉE</strong><small>Navigation &amp; bathymétrie</small></span>
+        <span><strong>DSC NAV</strong><small>Navigation &amp; bathymétrie</small></span>
       </a>
       <div class="top-actions">
         <span id="gps-status" class="status-pill"><i></i> Position inactive</span>
@@ -84,6 +84,7 @@
           <article class="card">
             <div class="card-top"><span class="eyebrow">ROUTE ACTIVE</span><button id="new-route-button" class="text-button">+ Nouveau rail</button></div>
             <div id="routes-list" class="list-empty">Aucun rail créé pour le moment.</div>
+            <p class="muted small">Masquez ou affichez chaque rail sans le supprimer.</p>
           </article>
 
           <article class="card compass-card">
@@ -104,6 +105,7 @@
               <small id="session-sync-state" class="muted small">Les données locales restent sur cet appareil.</small>
             </div>
             <div id="points-list" class="data-list"></div>
+            <p class="muted small">Masquez ou affichez chaque point sans le supprimer. Un guidage actif continue même si son point est masqué.</p>
             <button id="export-button" class="button button-secondary full-width">Exporter mes données (.json)</button>
             <label class="button button-secondary full-width import-label">Importer des données (.json)<input id="import-input" type="file" accept="application/json"></label>
           </article>
@@ -192,6 +194,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=map-tools-20261224-1" defer></script>
+    <script src="./app.js?v=dsc-nav-1" defer></script>
   </body>
 </html>

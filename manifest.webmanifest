@@ -1,6 +1,6 @@
 {
-  "name": "Cap Méditerranée — Navigation nautique",
-  "short_name": "Cap Méditerranée",
+  "name": "DSC nav — Navigation nautique",
+  "short_name": "DSC nav",
   "description": "Outils nautiques, GPS et bathymétrie ouverte pour la Méditerranée.",
   "start_url": "./",
   "scope": "./",

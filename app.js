@@ -712,6 +712,7 @@
       }
     }
     for (const route of state.routes) {
+      if (route.hidden) continue;
       const a = screenPosition(route.start), b = screenPosition(route.end);
       const line = svgElement("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "route-line", stroke: "#087a85", "stroke-width": "3", "stroke-dasharray": "8 5" });
       line.addEventListener("dblclick", event => { event.stopPropagation(); editRoute(route); });
@@ -727,6 +728,7 @@
       svg.appendChild(label);
     }
     for (const point of state.points) {
+      if (point.hidden) continue;
       const pos = screenPosition(point);
       const selected = point.id === state.activeTarget;
       const marker = svgElement("g", { class: "interactive", "data-type": "point", "data-id": point.id, transform: `translate(${pos.x} ${pos.y})` });
@@ -757,6 +759,20 @@
     updateNavigation();
   }
 
+  async function toggleVisibility(store, item, button) {
+    button.disabled = true;
+    try {
+      const updated = { ...item, hidden: !item.hidden };
+      await saveRecord(store, updated);
+      item.hidden = updated.hidden;
+      renderOverlay();
+      renderLists();
+    } catch (error) {
+      button.disabled = false;
+      alert(`Impossible de modifier la visibilité : ${error.message}`);
+    }
+  }
+
   function renderLists() {
     $("#points-count").textContent = state.points.length;
     const pointsList = $("#points-list");
@@ -765,11 +781,15 @@
     for (const point of state.points) {
       const row = document.createElement("div");
       row.className = "data-row";
-      row.innerHTML = `<div class="data-name"><strong></strong><small></small></div><button class="tiny-button">Voir</button><button class="tiny-button delete-button">×</button>`;
+      row.innerHTML = `<div class="data-name"><strong></strong><small></small></div><button class="tiny-button visibility-button"></button><button class="tiny-button edit-button">Éditer</button><button class="tiny-button delete-button" aria-label="Supprimer le point">×</button>`;
       row.querySelector("strong").textContent = point.name;
       row.querySelector("small").textContent = `${formatCoordinate(point.lat, true)} · ${formatCoordinate(point.lon, false)}`;
       row.querySelector(".data-name").addEventListener("click", () => { state.center = { lat: point.lat, lon: point.lon }; state.zoom = Math.max(state.zoom, 9); selectTarget(point); updateTiles(); });
-      row.querySelector(".tiny-button").addEventListener("click", () => editPoint(point));
+      const visibility = row.querySelector(".visibility-button");
+      visibility.textContent = point.hidden ? "Afficher" : "Masquer";
+      visibility.setAttribute("aria-label", `${point.hidden ? "Afficher" : "Masquer"} le point ${point.name} sur la carte`);
+      visibility.addEventListener("click", () => toggleVisibility("points", point, visibility));
+      row.querySelector(".edit-button").addEventListener("click", () => editPoint(point));
       row.querySelector(".delete-button").addEventListener("click", () => removePoint(point.id));
       pointsList.appendChild(row);
     }
@@ -781,11 +801,15 @@
       for (const route of state.routes) {
         const row = document.createElement("div");
         row.className = "route-row";
-        row.innerHTML = `<div class="route-name"><strong></strong><small></small></div><button class="tiny-button">Éditer</button>`;
+        row.innerHTML = `<div class="route-name"><strong></strong><small></small></div><button class="tiny-button visibility-button"></button><button class="tiny-button edit-button">Éditer</button>`;
         row.querySelector("strong").textContent = route.name;
         row.querySelector("small").textContent = `${route.bearing.toFixed(1)}° · ${dualDistanceLabel(route.length)}`;
         row.querySelector(".route-name").addEventListener("click", () => { state.center = { lat: (route.start.lat + route.end.lat) / 2, lon: (route.start.lon + route.end.lon) / 2 }; state.zoom = Math.max(state.zoom, 9); updateTiles(); });
-        row.querySelector(".tiny-button").addEventListener("click", () => editRoute(route));
+        const visibility = row.querySelector(".visibility-button");
+        visibility.textContent = route.hidden ? "Afficher" : "Masquer";
+        visibility.setAttribute("aria-label", `${route.hidden ? "Afficher" : "Masquer"} le rail ${route.name} sur la carte`);
+        visibility.addEventListener("click", () => toggleVisibility("routes", route, visibility));
+        row.querySelector(".edit-button").addEventListener("click", () => editRoute(route));
         routesList.appendChild(row);
       }
     }
@@ -1382,7 +1406,7 @@
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `cap-mediterranee-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `dsc-nav-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     URL.revokeObjectURL(link.href);
   }

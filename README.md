@@ -1,4 +1,4 @@
-# Cap Méditerranée — Navigation nautique
+# DSC nav — Navigation nautique
 
 Application web progressive (PWA), adaptée au tactile et à la zone Méditerranée Espagne–Italie. Le dépôt est publié automatiquement sur GitHub Pages à chaque mise à jour de `main`.
 
@@ -12,6 +12,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Mesure azimut/distance interactive : choisir une origine, appuyer-glisser l’extrémité avec le cap et la distance visibles, puis créer un point et activer son guidage boussole.
 - Comptes par pseudo et mot de passe, sans vérification e-mail/téléphone; la connexion reste mémorisée jusqu’à la déconnexion. Les sessions privées sont créées à la première connexion, puis retrouvées aux ouvertures suivantes.
 - Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par coordonnées GPS, cap ou longueur; les distances sont indiquées en milles nautiques et en mètres.
+- Chaque point (dans « Mes données ») et chaque rail (dans « Navigation ») peut être masqué ou affiché sur la carte sans être supprimé. Ce choix est enregistré avec la session et exporté; masquer un point n'arrête pas son guidage.
 - Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance dans les deux unités, vitesse GPS et écart latéral à la route.
 - Barre d’informations inférieure repliable pour agrandir la carte à l’écran.
 - Bouton « Agrandir carte » pour masquer le panneau Navigation / Mes données / Réglages, puis « Afficher panneau » pour le retrouver.
