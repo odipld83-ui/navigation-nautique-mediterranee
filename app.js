@@ -1613,33 +1613,41 @@
     const database = state.db;
     const sessionId = state.sessionId;
     const owner = state.account?.id;
+    const simulated = state.simulated ? { ...state.simulated } : null;
     let saved = false;
     button.disabled = true;
-    button.textContent = "Recherche…";
+    button.textContent = simulated ? "Enregistrement…" : "Recherche…";
     feedback.hidden = false;
-    status.textContent = "Recherche d’une nouvelle position…";
+    status.textContent = simulated ? "Enregistrement de la position simulée…" : "Recherche d’une nouvelle position…";
     try {
       if (!database || !sessionId) throw new Error("Stockage de la session indisponible : aucun point enregistré.");
-      if (!navigator.geolocation) throw new Error("Localisation indisponible sur cet appareil : aucun point enregistré.");
-      const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, error => {
-          reject(new Error(error.code === 1
-            ? "Accès à la localisation refusé : aucun point enregistré."
-            : "Position indisponible ou délai dépassé : aucun point enregistré."));
-        }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
-      });
-      const { latitude, longitude, accuracy } = position.coords;
+      let latitude, longitude, accuracy;
+      if (simulated) {
+        latitude = simulated.lat;
+        longitude = simulated.lon;
+      } else {
+        if (!navigator.geolocation) throw new Error("Localisation indisponible sur cet appareil : aucun point enregistré.");
+        const position = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, error => {
+            reject(new Error(error.code === 1
+              ? "Accès à la localisation refusé : aucun point enregistré."
+              : "Position indisponible ou délai dépassé : aucun point enregistré."));
+          }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+        });
+        ({ latitude, longitude, accuracy } = position.coords);
+        if (!Number.isFinite(position.timestamp) || Date.now() - position.timestamp > 30000) {
+          throw new Error("Position reçue trop ancienne : aucun point enregistré. Réessayez.");
+        }
+        if (state.simulated) throw new Error("La position simulée a été activée : aucun point enregistré. Réessayez.");
+      }
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
         throw new Error("Position reçue invalide : aucun point enregistré.");
-      }
-      if (!Number.isFinite(position.timestamp) || Date.now() - position.timestamp > 30000) {
-        throw new Error("Position reçue trop ancienne : aucun point enregistré. Réessayez.");
       }
       if (state.db !== database || state.sessionId !== sessionId) {
         throw new Error("La session a changé : aucun point enregistré. Réessayez.");
       }
       const point = {
-        id: uid(), name: `Position ${new Date(pressedAt).toLocaleString("fr-FR")}`,
+        id: uid(), name: `Position${simulated ? " simulée" : ""} ${new Date(pressedAt).toLocaleString("fr-FR")}`,
         lat: latitude, lon: longitude
       };
       await new Promise((resolve, reject) => {
@@ -1656,7 +1664,7 @@
       } else {
         state.points.push(point);
         renderAll();
-        const precision = Number.isFinite(accuracy) && accuracy >= 0
+        const precision = simulated ? "Position simulée, pas une position GPS réelle." : Number.isFinite(accuracy) && accuracy >= 0
           ? `Précision estimée : ±${Math.ceil(accuracy)} m.`
           : "Précision inconnue.";
         status.textContent = `Point enregistré : ${point.name}. ${precision}`;
@@ -2201,6 +2209,7 @@
       return;
     }
     state.position = null;
+    state.simulated = null;
     state.locationCandidates = { gps: null, network: null };
     state.locationErrors = { gps: null, network: null };
     $("#gps-status").innerHTML = "<i></i> Recherche GPS / réseau…";

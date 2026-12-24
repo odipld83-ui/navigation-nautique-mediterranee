@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=ais-2">
+    <link rel="stylesheet" href="./styles.css?v=marquer-simulation-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -193,8 +193,8 @@
             </details>
             <details>
               <summary>Enregistrer rapidement ma position</summary>
-              <p>Appuyez sur le bouton rouge « Marquer » sur la carte et autorisez la localisation si demandé. Une nouvelle position est demandée au téléphone, puis enregistrée comme point avec la date et l’heure de l’appui. Un message confirme l’enregistrement et indique la précision estimée, si elle est disponible. La localisation peut prendre quelques secondes.</p>
-              <p>Le point est visible et modifiable dans « Mes données ». Sans position réelle disponible ou si l’accès est refusé, aucun point n’est créé. Ce bouton ne reprend pas une position simulée et ne garantit pas que le téléphone utilise son GPS plutôt qu’une autre source de localisation.</p>
+              <p>Appuyez sur le bouton rouge « Marquer » sur la carte. Si une position simulée est active, elle est enregistrée immédiatement comme « Position simulée » avec la date et l’heure. Sinon, autorisez la localisation si demandé : une nouvelle position est demandée au téléphone et la précision estimée est indiquée si elle est disponible.</p>
+              <p>Le point est visible et modifiable dans « Mes données ». En dehors de la simulation, si la position est indisponible ou l’accès refusé, aucun point n’est créé. Le téléphone peut utiliser une autre source de localisation que le GPS.</p>
             </details>
             <details>
               <summary>Créer et modifier un point</summary>
@@ -361,6 +361,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=ais-2" defer></script>
+    <script src="./app.js?v=marquer-simulation-1" defer></script>
   </body>
 </html>
