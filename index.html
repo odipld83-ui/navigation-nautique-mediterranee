@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=marquer-1">
+    <link rel="stylesheet" href="./styles.css?v=sync-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -118,7 +118,10 @@
               <label for="session-select" class="eyebrow">SESSION PRIVÉE</label>
               <select id="session-select" aria-label="Session privée"><option value="">Session locale · cet appareil</option></select>
               <button id="new-session-button" class="button button-secondary full-width">＋ Nouvelle session privée</button>
-              <small id="session-sync-state" class="muted small">Les données locales restent sur cet appareil.</small>
+              <small id="session-sync-state" class="muted small" role="status">Les données locales restent sur cet appareil.</small>
+              <button id="sync-now" class="button button-secondary full-width" type="button" hidden>Synchroniser maintenant</button>
+              <small id="sync-conflict-notice" class="sync-conflict-notice" role="status"></small>
+              <button id="sync-conflict-dismiss" class="text-button" type="button" hidden>J’ai vérifié les conflits</button>
             </div>
             <div id="points-list" class="data-list"></div>
             <p class="muted small">Masquez ou affichez chaque point sans le supprimer. Un guidage actif continue même si son point est masqué.</p>
@@ -232,13 +235,14 @@
             </details>
             <details>
               <summary>Sessions, compte et partage</summary>
-              <p>Dans « Mes données », choisissez une session ou créez-en une avec « Nouvelle session privée ». Sans compte, les données restent sur cet appareil ; avec un compte configuré, elles sont aussi synchronisées en ligne. « Exporter » crée un fichier JSON de vos points, rails, zones et traces ; « Importer » ajoute les données du fichier à la session ouverte. Un élément ayant le même identifiant est remplacé.</p>
+              <p>Dans « Mes données », choisissez une session ou créez-en une avec « Nouvelle session privée ». Sans compte, les données restent sur cet appareil. Avec un compte Supabase configuré, les points, rails, zones et traces de chaque session peuvent être synchronisés et retrouvés sur un autre appareil connecté au même compte. « Exporter » crée un fichier JSON ; « Importer » ajoute ses données à la session ouverte. Un élément ayant le même identifiant est remplacé.</p>
               <p>Le bouton « Connexion » propose un compte par pseudo et mot de passe si le service de comptes a été configuré ; sinon seules les sessions locales sont disponibles. La connexion est conservée jusqu’à la déconnexion ou à son expiration. Sans e-mail ni téléphone, un mot de passe perdu ne peut pas être récupéré.</p>
             </details>
             <details>
               <summary>Hors connexion</summary>
               <p>Ouvrez d’abord l’application en ligne et laissez son cache s’installer. Ensuite, l’application, le catalogue d’épaves et les données locales peuvent être rouverts sans réseau. Le GPS dépend toujours du téléphone, de l’autorisation et de la réception satellite. Les fonds de carte et les profondeurs ne sont pas garantis hors ligne.</p>
-              <p>Pour une session de compte en ligne, exportez les modifications faites hors connexion avant de rouvrir l’application en ligne : une version distante pourrait les écraser.</p>
+              <p>Dans une session de compte déjà ouverte sur cet appareil, les modifications sont conservées localement puis synchronisées quand la connexion revient et que l’application est ouverte. Dans « Mes données », vérifiez que le message indique « synchronisée » ; vous pouvez aussi toucher « Synchroniser maintenant ». Si un même élément a été modifié sur deux appareils, un message signale le conflit et des versions sont conservées : vérifiez les éléments nommés « conflit local » et les suppressions.</p>
+              <p>Une première connexion au compte nécessite Internet. Sans Supabase configuré ou sans compte connecté, les sessions restent locales et ne sont pas envoyées aux autres appareils. Exportez régulièrement vos données ; ne supprimez pas les données du navigateur avant synchronisation.</p>
             </details>
             <details>
               <summary>Réglages et sécurité</summary>
@@ -330,6 +334,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=marquer-1" defer></script>
+    <script src="./app.js?v=sync-1" defer></script>
   </body>
 </html>

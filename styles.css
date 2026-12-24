@@ -192,5 +192,6 @@
 .quick-point-feedback{position:absolute;z-index:4;top:110px;right:10px;display:flex;align-items:flex-start;gap:8px;max-width:min(280px,calc(100% - 70px));padding:10px;border:1px solid #df7893;border-radius:10px;background:#391d2bf5;color:#fff;box-shadow:0 3px 12px #0005;font-size:12px;line-height:1.4}
 .quick-point-feedback[hidden]{display:none}
 .quick-point-feedback button{flex:none;padding:0 2px;border:0;background:none;color:#fff;font-size:20px;line-height:1;cursor:pointer}
+.sync-conflict-notice{color:#ffd7a3;font-size:11px;line-height:1.5}
 @media(min-width:851px){.map-tools{right:140px}}
 @media(max-width:850px){.quick-point-button{top:10px;right:10px}}

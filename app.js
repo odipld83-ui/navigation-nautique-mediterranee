@@ -17,7 +17,7 @@
     db: null, dbName: "cap-mediterranee-guest", watchId: null, networkWatchId: null,
     locationCandidates: { gps: null, network: null }, locationErrors: { gps: null, network: null },
     account: null, authSession: null, sessions: [], sessionId: null,
-    authMode: "login", syncTimer: null, wrecks: [], selectedWreck: null
+    authMode: "login", syncTimer: null, syncStatus: new Map(), wrecks: [], selectedWreck: null
   };
   localStorage.removeItem("cap-pending-phone");
   const supabaseConfig = window.SUPABASE_CONFIG || { url: "", anonKey: "" };
@@ -31,11 +31,12 @@
 
   function openDatabase(name = state.dbName) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(name, 2);
+      const request = indexedDB.open(name, 3);
       request.onupgradeneeded = () => {
         for (const store of stores) {
           if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: "id" });
         }
+        if (!request.result.objectStoreNames.contains("syncmeta")) request.result.createObjectStore("syncmeta", { keyPath: "key" });
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -60,8 +61,8 @@
     return new Promise((resolve, reject) => {
       const transaction = state.db.transaction(store, mode);
       const request = action(transaction.objectStore(store));
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = transaction.onerror = () => reject(transaction.error || request.error || new Error("Erreur de stockage."));
     });
   }
 
@@ -72,14 +73,20 @@
     renderAll();
   }
 
-  const saveRecord = (store, item) => dbRequest(store, "readwrite", os => os.put(item)).then(result => {
-    scheduleCloudSync();
-    return result;
-  });
-  const deleteRecord = (store, id) => dbRequest(store, "readwrite", os => os.delete(id)).then(result => {
-    scheduleCloudSync();
-    return result;
-  });
+  const saveRecord = (store, item) => {
+    const owner = state.account?.id;
+    return dbRequest(store, "readwrite", os => os.put(item)).then(result => {
+      if (owner && state.account?.id === owner) scheduleCloudSync();
+      return result;
+    });
+  };
+  const deleteRecord = (store, id) => {
+    const owner = state.account?.id;
+    return dbRequest(store, "readwrite", os => os.delete(id)).then(result => {
+      if (owner && state.account?.id === owner) scheduleCloudSync();
+      return result;
+    });
+  };
 
   function configuredSupabase() {
     const config = window.SUPABASE_CONFIG || supabaseConfig;
@@ -126,9 +133,13 @@
       select.appendChild(option);
     }
     select.value = state.sessionId || "";
+    const sync = state.syncStatus.get(state.sessionId);
     $("#session-sync-state").textContent = state.account
-      ? "Session privée · synchronisation du compte"
+      ? sync?.message || "Session privée · synchronisation en attente"
       : "Session locale · enregistrée uniquement sur cet appareil";
+    $("#sync-now").hidden = !state.account;
+    $("#sync-conflict-notice").textContent = state.account ? sync?.notice || "" : "";
+    $("#sync-conflict-dismiss").hidden = !state.account || !sync?.notice;
   }
 
   function saveAuthSession(session) {
@@ -173,23 +184,125 @@
     saveAuthSession({ ...session, user: session.user || state.account });
   }
 
-  async function replaceLocalData(data) {
-    const snapshot = {
-      points: Array.isArray(data?.points) ? data.points : [],
-      routes: Array.isArray(data?.routes) ? data.routes : [],
-      tracks: Array.isArray(data?.tracks) ? data.tracks : [],
-      zones: Array.isArray(data?.zones) ? data.zones : []
-    };
-    await Promise.all(stores.map(store => new Promise((resolve, reject) => {
-      const transaction = state.db.transaction(store, "readwrite");
-      const objectStore = transaction.objectStore(store);
-      objectStore.clear();
-      snapshot[store].forEach(item => objectStore.put(item));
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error);
-    })));
-    [state.points, state.routes, state.tracks, state.zones] = [snapshot.points, snapshot.routes, snapshot.tracks, snapshot.zones];
-    renderAll();
+  function normalizeSnapshot(data) {
+    if (!data || stores.some(store => !Array.isArray(data[store]) && !(store === "zones" && data.zones === undefined))) {
+      throw new Error("Données de session invalides : synchronisation arrêtée.");
+    }
+    return Object.fromEntries(stores.map(store => {
+      const items = data[store] || [];
+      if (items.some(item => !item || typeof item.id !== "string" || !item.id) ||
+          new Set(items.map(item => item.id)).size !== items.length) {
+        throw new Error(`Données ${store} invalides : synchronisation arrêtée.`);
+      }
+      return [store, items];
+    }));
+  }
+
+  function canonical(value) {
+    if (value === undefined) return "null";
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+    return `{${Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  }
+
+  function sameRecord(a, b) {
+    if (a === undefined || b === undefined) return a === b;
+    return canonical(a) === canonical(b);
+  }
+
+  function conflictId(store, item) {
+    const text = canonical(item);
+    let first = 2166136261, second = 2246822519;
+    for (let i = 0; i < text.length; i++) {
+      first = Math.imul(first ^ text.charCodeAt(i), 16777619);
+      second = Math.imul(second ^ text.charCodeAt(i), 3266489917);
+    }
+    return `conflit:${store}:${item.id}:${(first >>> 0).toString(16)}${(second >>> 0).toString(16).padStart(8, "0")}`;
+  }
+
+  function mergeSnapshots(base, local, remote) {
+    const merged = {};
+    let conflicts = 0;
+    for (const store of stores) {
+      const toMap = items => new Map(items.map(item => [item.id, item]));
+      const before = toMap(base?.[store] || []), here = toMap(local[store]), there = toMap(remote[store]);
+      const result = new Map(), occupied = new Map([...before, ...here, ...there]);
+      for (const id of new Set([...before.keys(), ...here.keys(), ...there.keys()])) {
+        const old = before.get(id), current = here.get(id), server = there.get(id);
+        const localChanged = !sameRecord(current, old), remoteChanged = !sameRecord(server, old);
+        if (!localChanged || sameRecord(current, server)) {
+          if (server) result.set(id, server);
+        } else if (!remoteChanged) {
+          if (current) result.set(id, current);
+        } else {
+          conflicts++;
+          if (server) result.set(id, server);
+          if (current && !server) result.set(id, current);
+          if (current && server) {
+            const root = conflictId(store, current);
+            let copyId = root, suffix = 1, copy;
+            do {
+              copy = { ...current, id: copyId, name: `${String(current.name || "Élément").slice(0, 70)} (conflit local)` };
+              if (!occupied.has(copyId) || sameRecord(occupied.get(copyId), copy)) break;
+              copyId = `${root}:${suffix++}`;
+            } while (true);
+            occupied.set(copyId, copy);
+            result.set(copyId, copy);
+          }
+        }
+      }
+      merged[store] = [...result.values()];
+    }
+    return { data: merged, conflicts };
+  }
+
+  function readSyncSnapshot(database) {
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction([...stores, "syncmeta"], "readonly");
+      const requests = Object.fromEntries(stores.map(store => [store, transaction.objectStore(store).getAll()]));
+      const meta = transaction.objectStore("syncmeta").get("base");
+      transaction.oncomplete = () => resolve({
+        data: Object.fromEntries(stores.map(store => [store, requests[store].result])),
+        base: meta.result?.data || null,
+        notice: meta.result?.notice || ""
+      });
+      transaction.onabort = transaction.onerror = () => reject(transaction.error || new Error("Lecture locale impossible."));
+    });
+  }
+
+  function commitSyncedSnapshot(database, initial, synced, notice, owner, sessionId) {
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction([...stores, "syncmeta"], "readwrite");
+      const requests = Object.fromEntries(stores.map(store => [store, transaction.objectStore(store).getAll()]));
+      const meta = transaction.objectStore("syncmeta").get("base");
+      let remaining = stores.length + 1, result;
+      const ready = () => {
+        if (--remaining) return;
+        try {
+          ensureSyncReady(owner, sessionId);
+          const current = Object.fromEntries(stores.map(store => [store, requests[store].result]));
+          const combined = mergeSnapshots(initial, current, synced);
+          result = combined;
+          for (const store of stores) {
+            const objectStore = transaction.objectStore(store);
+            objectStore.clear();
+            combined.data[store].forEach(item => objectStore.put(item));
+          }
+          const conflictNotice = combined.conflicts || notice
+            ? "Conflit de synchronisation : des versions ont été conservées. Vérifiez les éléments nommés « conflit local » et les suppressions."
+            : meta.result?.notice || "";
+          transaction.objectStore("syncmeta").put({ key: "base", data: synced, notice: conflictNotice });
+          result.notice = conflictNotice;
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      };
+      for (const request of Object.values(requests)) request.onsuccess = ready;
+      meta.onsuccess = ready;
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = transaction.onerror = () => reject(transaction.error || new Error("Mise à jour locale impossible."));
+    });
   }
 
   async function activateSession(session) {
@@ -209,14 +322,29 @@
     if (state.account) localStorage.setItem(`cap-selected-session-${owner}`, session.id);
     else localStorage.setItem("cap-selected-local-session", session.id);
     await loadData();
-    if (state.account) await replaceLocalData(session.data);
+    if (state.account) await restoreSessionSyncStatus();
     $("#guide-button").textContent = "◎ Rejoindre ce point";
     renderAccount();
+    if (state.account) scheduleCloudSync();
   }
 
-  async function fetchCloudSessions() {
+  function cachedCloudSessions(owner) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(`cap-cloud-sessions-${owner}`) || "[]");
+      return Array.isArray(cached) ? cached.filter(session => typeof session?.id === "string" && typeof session?.name === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchCloudSessions(owner = state.account?.id) {
     const sessions = await supabaseRequest("rest/v1/navigation_sessions?select=id,name,data,updated_at&order=updated_at.desc");
-    return Array.isArray(sessions) ? sessions : [];
+    if (!Array.isArray(sessions) || sessions.some(session =>
+      typeof session?.id !== "string" || !session.id || typeof session.name !== "string"
+    )) throw new Error("Liste des sessions non reconnue.");
+    if (state.account?.id !== owner) throw new Error("Compte modifié pendant la synchronisation.");
+    localStorage.setItem(`cap-cloud-sessions-${owner}`, JSON.stringify(sessions.map(({ id, name }) => ({ id, name }))));
+    return sessions;
   }
 
   async function createCloudSession(name) {
@@ -227,12 +355,14 @@
     const session = Array.isArray(result) ? result[0] : result;
     if (!session?.id) throw new Error("Le serveur n’a pas renvoyé la nouvelle session.");
     state.sessions = [session, ...state.sessions];
+    localStorage.setItem(`cap-cloud-sessions-${state.account.id}`, JSON.stringify(state.sessions.map(({ id, name }) => ({ id, name }))));
     await activateSession(session);
   }
 
   async function setupAccount(user) {
     state.db?.close();
     state.db = null;
+    state.syncStatus.clear();
     state.account = user;
     state.sessions = [];
     state.sessionId = null;
@@ -280,9 +410,14 @@
     state.authSession = saved;
     state.account = saved.user;
     const selectedId = localStorage.getItem(`cap-selected-session-${saved.user.id}`) || "offline";
+    state.sessions = cachedCloudSessions(saved.user.id);
+    if (selectedId !== "offline" && !state.sessions.some(session => session.id === selectedId)) {
+      state.sessions.push({ id: selectedId, name: "Session enregistrée" });
+    }
     state.sessionId = selectedId;
     state.dbName = `cap-mediterranee-${saved.user.id}-${selectedId}`;
     await loadData();
+    await restoreSessionSyncStatus();
     renderAccount();
     if (!configuredSupabase()) {
       $("#session-sync-state").textContent = "Hors ligne · données privées enregistrées sur cet appareil";
@@ -290,11 +425,22 @@
     }
     try {
       if (saved.expires_at < Date.now() + 60000) await refreshAuthSession();
+      const cached = state.sessions;
       state.sessions = await fetchCloudSessions();
-      if (!state.sessions.length) await createCloudSession("Ma session");
+      if (!state.sessions.length && selectedId !== "offline") {
+        state.sessions = cached;
+        renderAccount();
+        $("#session-sync-state").textContent = "Session absente du serveur · données locales conservées. Exportez-les.";
+      } else if (!state.sessions.length) await createCloudSession("Ma session");
       else {
-        const session = state.sessions.find(item => item.id === selectedId) || state.sessions[0];
-        await activateSession(session);
+        const session = state.sessions.find(item => item.id === selectedId);
+        if (!session && selectedId !== "offline") {
+          state.sessions = [...state.sessions, ...cached.filter(item => item.id === selectedId)];
+          renderAccount();
+          $("#session-sync-state").textContent = "Session absente du serveur · données locales conservées. Exportez-les.";
+          return;
+        }
+        await activateSession(session || state.sessions[0]);
       }
     } catch (error) {
       $("#session-sync-state").textContent = `Hors ligne · ${error.message}`;
@@ -338,6 +484,17 @@
   }
 
   async function logout() {
+    if (state.account && state.db) {
+      try {
+        const snapshot = await readSyncSnapshot(state.db);
+        if ((!snapshot.base || !snapshotsEqual(snapshot.data, snapshot.base)) &&
+            !window.confirm("Des modifications ne sont peut-être pas synchronisées. Elles resteront sur cet appareil jusqu’à votre prochaine connexion à ce compte. Se déconnecter ?")) return;
+      } catch (error) {
+        alert(`Impossible de vérifier la synchronisation : ${error.message}`);
+        return;
+      }
+    }
+    clearTimeout(state.syncTimer);
     state.db?.close();
     state.points = [];
     state.routes = [];
@@ -359,6 +516,7 @@
     state.db?.close();
     state.account = null;
     state.authSession = null;
+    state.syncStatus.clear();
     state.sessionId = null;
     state.sessions = [];
     state.guideOrigin = null;
@@ -385,39 +543,167 @@
     const session = state.sessions.find(item => item.id === id);
     if (!session) return;
     try {
-      if (state.account) {
-        const latest = await supabaseRequest(`rest/v1/navigation_sessions?id=eq.${encodeURIComponent(id)}&select=id,name,data,updated_at`);
-        if (!latest?.[0]) throw new Error("Session introuvable ou accès refusé.");
-        await activateSession(latest[0]);
-      } else {
-        await activateSession(session);
-      }
+      await activateSession(session);
     } catch (error) {
       $("#session-sync-state").textContent = `Impossible d’ouvrir la session : ${error.message}`;
       $("#session-select").value = state.sessionId || "";
     }
   }
 
-  async function syncCloudSnapshot() {
-    if (!state.account || !state.sessionId || !configuredSupabase()) return;
-    const data = Object.fromEntries(await Promise.all(stores.map(async store => [
-      store, await dbRequest(store, "readonly", objectStore => objectStore.getAll())
-    ])));
-    $("#session-sync-state").textContent = "Synchronisation…";
-    await supabaseRequest(`rest/v1/navigation_sessions?id=eq.${encodeURIComponent(state.sessionId)}`, {
-      method: "PATCH", body: { data }, prefer: "return=minimal"
-    });
-    $("#session-sync-state").textContent = "Session privée · synchronisée";
+  const syncInFlight = new Map();
+
+  function setSyncStatus(owner, sessionId, message, notice) {
+    if (state.account?.id !== owner) return;
+    state.syncStatus.set(sessionId, { message, notice: notice ?? state.syncStatus.get(sessionId)?.notice ?? "" });
+    if (state.sessionId !== sessionId) return;
+    $("#session-sync-state").textContent = message;
+    $("#sync-conflict-notice").textContent = state.syncStatus.get(sessionId).notice;
+    $("#sync-conflict-dismiss").hidden = !state.syncStatus.get(sessionId).notice;
   }
 
-  function scheduleCloudSync() {
-    if (!state.account || !state.sessionId || !configuredSupabase()) return;
+  async function restoreSessionSyncStatus() {
+    const owner = state.account?.id, sessionId = state.sessionId, database = state.db;
+    if (!owner || !sessionId || !database) return;
+    const local = await readSyncSnapshot(database);
+    const pending = !local.base || !snapshotsEqual(local.data, local.base);
+    const message = !navigator.onLine
+      ? "Hors ligne · données conservées sur cet appareil."
+      : pending ? "Modifications locales · synchronisation en attente" : "Vérification de la session en attente";
+    setSyncStatus(owner, sessionId, message, local.notice);
+  }
+
+  function sessionBeingEdited(owner, sessionId) {
+    return state.account?.id === owner && state.sessionId === sessionId &&
+      (!!state.drag || $("#edit-dialog").open || $("#zone-dialog").open);
+  }
+
+  function ensureSyncReady(owner, sessionId) {
+    if (state.account?.id !== owner) throw new Error("Compte modifié pendant la synchronisation.");
+    if (sessionBeingEdited(owner, sessionId)) {
+      const error = new Error("En attente de la fin de la modification.");
+      error.retrySoon = true;
+      throw error;
+    }
+  }
+
+  function snapshotsEqual(a, b) {
+    return stores.every(store => {
+      const left = new Map(a[store].map(item => [item.id, item]));
+      const right = new Map(b[store].map(item => [item.id, item]));
+      return left.size === right.size && [...left].every(([id, item]) => sameRecord(item, right.get(id)));
+    });
+  }
+
+  async function performSessionSync(owner, sessionId) {
+    ensureSyncReady(owner, sessionId);
+    const database = await openDatabase(`cap-mediterranee-${owner}-${sessionId}`);
+    try {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        ensureSyncReady(owner, sessionId);
+        const local = await readSyncSnapshot(database);
+        const rows = await supabaseRequest(`rest/v1/navigation_sessions?id=eq.${encodeURIComponent(sessionId)}&select=id,name,data,updated_at`);
+        ensureSyncReady(owner, sessionId);
+        const remote = Array.isArray(rows) ? rows[0] : null;
+        if (!remote || typeof remote.updated_at !== "string") {
+          throw new Error("Session absente ou réponse serveur incomplète. Les données locales sont conservées.");
+        }
+        const serverData = normalizeSnapshot(remote.data);
+        const merged = mergeSnapshots(local.base, local.data, serverData);
+        if (!snapshotsEqual(merged.data, serverData)) {
+          const filter = `id=eq.${encodeURIComponent(sessionId)}&updated_at=eq.${encodeURIComponent(remote.updated_at)}&select=id`;
+          const result = await supabaseRequest(`rest/v1/navigation_sessions?${filter}`, {
+            method: "PATCH", body: { data: { ...remote.data, ...merged.data } }, prefer: "return=representation"
+          });
+          ensureSyncReady(owner, sessionId);
+          if (!Array.isArray(result)) throw new Error("Réponse de synchronisation non reconnue.");
+          if (!result.length) continue;
+        }
+        ensureSyncReady(owner, sessionId);
+        const finalized = await commitSyncedSnapshot(database, local.data, merged.data, merged.conflicts, owner, sessionId);
+        if (state.account?.id === owner && state.sessionId === sessionId && !sessionBeingEdited(owner, sessionId)) {
+          [state.points, state.routes, state.tracks, state.zones] = stores.map(store => finalized.data[store]);
+          renderAll();
+        }
+        const pending = !snapshotsEqual(finalized.data, merged.data);
+        setSyncStatus(owner, sessionId, pending ? "Modifications locales · synchronisation en attente" : "Session privée · synchronisée", finalized.notice);
+        return pending;
+      }
+      throw new Error("Session modifiée ailleurs pendant la synchronisation. Nouvelle tentative prévue.");
+    } finally {
+      database.close();
+    }
+  }
+
+  function syncSession(owner, sessionId) {
+    const key = `${owner}:${sessionId}`;
+    if (syncInFlight.has(key)) return syncInFlight.get(key);
+    const promise = performSessionSync(owner, sessionId).finally(() => syncInFlight.delete(key));
+    syncInFlight.set(key, promise);
+    return promise;
+  }
+
+  async function syncCloudSessions(owner) {
+    const remoteSessions = await fetchCloudSessions(owner);
+    if (state.account?.id !== owner) return;
+    const known = new Set(remoteSessions.map(session => session.id));
+    state.sessions = [...remoteSessions, ...state.sessions.filter(session => !known.has(session.id))];
+    localStorage.setItem(`cap-cloud-sessions-${owner}`, JSON.stringify(state.sessions.map(({ id, name }) => ({ id, name }))));
+    renderAccount();
+    let retry = false, retrySoon = false;
+    for (const session of [...state.sessions]) {
+      if (state.account?.id !== owner) return;
+      setSyncStatus(owner, session.id, "Synchronisation…");
+      try {
+        retrySoon = await syncSession(owner, session.id) || retrySoon;
+      } catch (error) {
+        retry = true;
+        retrySoon = retrySoon || !!error.retrySoon;
+        setSyncStatus(owner, session.id, `Non synchronisé · ${error.message}`);
+      }
+    }
+    if (state.account?.id === owner && (retry || retrySoon)) scheduleCloudSync(retrySoon ? 2000 : 30000, retry);
+  }
+
+  function scheduleCloudSync(delay = 700, preserveStatus = false) {
+    if (!state.account || !state.sessionId) return;
     clearTimeout(state.syncTimer);
+    const owner = state.account.id;
+    if (!configuredSupabase()) {
+      setSyncStatus(owner, state.sessionId, "Non synchronisé · projet Supabase non configuré.");
+      return;
+    }
+    if (!navigator.onLine) {
+      setSyncStatus(owner, state.sessionId, "Hors ligne · modifications conservées sur cet appareil.");
+      return;
+    }
+
+    if (!preserveStatus) setSyncStatus(owner, state.sessionId, "Synchronisation en attente…");
     state.syncTimer = setTimeout(() => {
-      syncCloudSnapshot().catch(error => {
-        $("#session-sync-state").textContent = `Non synchronisé · ${error.message}`;
+      syncCloudSessions(owner).catch(error => {
+        setSyncStatus(owner, state.sessionId, `Non synchronisé · ${error.message}`);
+        if (state.account?.id === owner) scheduleCloudSync(30000, true);
       });
-    }, 700);
+    }, delay);
+  }
+
+  async function dismissSyncConflict() {
+    const database = state.db, owner = state.account?.id, sessionId = state.sessionId;
+    if (!database || !owner || !sessionId) return;
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction("syncmeta", "readwrite");
+        const store = transaction.objectStore("syncmeta");
+        const request = store.get("base");
+        request.onsuccess = () => {
+          if (request.result) store.put({ ...request.result, notice: "" });
+        };
+        transaction.oncomplete = resolve;
+        transaction.onabort = transaction.onerror = () => reject(transaction.error || new Error("Stockage indisponible."));
+      });
+      setSyncStatus(owner, sessionId, state.syncStatus.get(sessionId)?.message || "Session privée", "");
+    } catch (error) {
+      alert(`Impossible de confirmer les conflits : ${error.message}`);
+    }
   }
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const rad = degrees => degrees * Math.PI / 180;
@@ -1124,6 +1410,7 @@
     const pressedAt = Date.now();
     const database = state.db;
     const sessionId = state.sessionId;
+    const owner = state.account?.id;
     let saved = false;
     button.disabled = true;
     button.textContent = "Recherche…";
@@ -1161,11 +1448,11 @@
         transaction.onabort = () => reject(transaction.error || new Error("Enregistrement annulé."));
       });
       saved = true;
+      if (owner && state.account?.id === owner) scheduleCloudSync();
       if (state.db !== database || state.sessionId !== sessionId) {
         status.textContent = "Point enregistré dans la session précédente sur cet appareil.";
       } else {
         state.points.push(point);
-        scheduleCloudSync();
         renderAll();
         const precision = Number.isFinite(accuracy) && accuracy >= 0
           ? `Précision estimée : ±${Math.ceil(accuracy)} m.`
@@ -1925,6 +2212,8 @@
       $("#session-sync-state").textContent = `Impossible de créer la session : ${error.message}`;
     }));
     $("#session-select").addEventListener("change", event => selectSession(event.target.value));
+    $("#sync-now").addEventListener("click", () => scheduleCloudSync(0));
+    $("#sync-conflict-dismiss").addEventListener("click", dismissSyncConflict);
     $("#export-button").addEventListener("click", exportData);
     $("#import-input").addEventListener("change", async event => {
       try { if (event.target.files[0]) await importData(event.target.files[0]); }
@@ -1983,7 +2272,10 @@
       document.body.classList.add("online");
       scheduleCloudSync();
     });
-    window.addEventListener("offline", () => document.body.classList.remove("online"));
+    window.addEventListener("offline", () => {
+      document.body.classList.remove("online");
+      if (state.account) setSyncStatus(state.account.id, state.sessionId, "Hors ligne · modifications conservées sur cet appareil.");
+    });
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload());
       navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
