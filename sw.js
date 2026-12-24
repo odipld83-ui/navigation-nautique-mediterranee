@@ -1,4 +1,4 @@
-const CACHE_NAME = "cap-mediterranee-v17";
+const CACHE_NAME = "cap-mediterranee-v18";
 const APP_FILES = ["./", "./index.html", "./styles.css", "./app.js", "./supabase-config.js", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => {

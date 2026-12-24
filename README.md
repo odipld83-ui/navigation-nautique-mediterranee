@@ -14,6 +14,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance dans les deux unités, vitesse GPS et écart latéral à la route.
 - Barre d’informations inférieure repliable pour agrandir la carte à l’écran.
 - Bouton « Agrandir carte » pour masquer le panneau Navigation / Mes données / Réglages, puis « Afficher panneau » pour le retrouver.
+- Sur téléphone, le panneau reste visible en bas dans une zone défilante compacte.
 - Interrogation de la couche bathymétrique EMODnet, enregistrement local IndexedDB des points, routes et traces GPS, import et export JSON.
 - Zoom tactile par pincement à deux doigts et affichage automatique des sondes EMODnet en mètres à partir du zoom 5.
 - Coquille de l’application mise en cache pour une utilisation hors ligne après le premier chargement.
