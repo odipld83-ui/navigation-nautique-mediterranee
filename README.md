@@ -13,10 +13,11 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Comptes par pseudo et mot de passe, sans vérification e-mail/téléphone; la connexion reste mémorisée jusqu’à la déconnexion. Les sessions privées sont créées à la première connexion, puis retrouvées aux ouvertures suivantes.
 - Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par coordonnées GPS, cap ou longueur; les distances sont indiquées en milles nautiques et en mètres.
 - Chaque point (dans « Mes données ») et chaque rail (dans « Navigation ») peut être masqué ou affiché sur la carte sans être supprimé. Ce choix est enregistré avec la session et exporté; masquer un point n'arrête pas son guidage.
-- Catalogue local de 1 374 repères d’épaves autour de la Méditerranée : dans « Mes données », recherchez un nom ou zoomez au niveau 9 pour afficher les points violets; touchez-en un pour voir sa source, le situer ou l’ajouter à vos points. Les points ajoutés restent modifiables et exportables comme les autres.
+- Catalogue local de 1 374 repères d’épaves autour de la Méditerranée : dans « Mes données », recherchez un nom ou cochez l’affichage et zoomez au niveau 9 pour voir les points violets. Les épaves sont masquées par défaut et le choix d’affichage est conservé. Touchez-en une pour voir sa source, la situer ou l’ajouter à vos points.
 - Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance dans les deux unités, vitesse GPS et écart latéral à la route.
 - Barre d’informations inférieure repliable pour agrandir la carte à l’écran.
-- Bouton « Agrandir carte » pour masquer le panneau Navigation / Mes données / Réglages, puis « Afficher panneau » pour le retrouver.
+- Bouton « Agrandir carte » pour masquer le panneau, puis « Afficher panneau » pour le retrouver.
+- Onglet « Tuto » intégré, accessible hors ligne, expliquant les fonctions et leurs limites.
 - Sur téléphone, seuls les onglets restent visibles en bas. Le bouton « Agrandir / Réduire » ouvre un grand panneau défilant ou le replie; toucher un onglet l’ouvre également.
 - Interrogation de la couche bathymétrique EMODnet, enregistrement local IndexedDB des points, routes et traces GPS, import et export JSON.
 - Zoom tactile par pincement à deux doigts et affichage automatique des estimations bathymétriques EMODnet en mètres sous LAT à partir du zoom 5.

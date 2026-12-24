@@ -59,3 +59,7 @@
 .wreck-list{max-height:230px;overflow:auto}
 .wreck-list button{display:block;width:100%;padding:10px 0;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);font:600 11px Manrope,system-ui,sans-serif;cursor:pointer}
 .wreck-source{display:inline-block;margin:4px 0 10px;color:var(--aqua);font-size:12px}
+.tutorial-list details{background:var(--panel);border:1px solid #1a3b47;border-radius:10px;margin-bottom:8px;padding:12px}
+.tutorial-list summary{cursor:pointer;color:var(--aqua);font-weight:700;font-size:12px}
+.tutorial-list p{font-size:12px;line-height:1.6;color:#c4d3d3;margin:10px 0 0}
+@media(max-width:850px){.tabs{gap:6px;padding:0 6px}.tab{font-size:10px;white-space:nowrap}.panel-size-toggle{padding:7px 6px;white-space:nowrap}}

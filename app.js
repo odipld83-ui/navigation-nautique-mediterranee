@@ -26,7 +26,7 @@
     unit: localStorage.getItem("distance-unit") || "nm",
     depth: true,
     seamarks: localStorage.getItem("seamark-toggle") !== "false",
-    wrecks: localStorage.getItem("wreck-toggle") !== "false"
+    wrecks: localStorage.getItem("wreck-toggle") === "true"
   };
 
   function openDatabase(name = state.dbName) {
