@@ -170,3 +170,19 @@
 .bottom-readout .readout-motion .readout-label{color:#ffd49f}
 .bottom-readout .readout-drift .readout-label{color:#b9f4d0}
 .compass-button{border-color:#779def;background:#304f95;color:#fff}
+.zone-controls{position:absolute;z-index:2;top:68px;right:16px;display:flex;align-items:center;gap:6px;padding:8px;border:1px solid #aa3971;border-radius:12px;background:#35172def;color:#fff;box-shadow:0 4px 14px #0005}
+.zone-controls span{font-size:11px;font-weight:700;white-space:nowrap}
+.zone-controls .button{padding:9px}
+.zone-controls:not(.hidden)~.map-message{display:none}
+.zone-primary{background:#ffb4d2;color:#49132e;border-color:#ffb4d2}
+#zone-button.active{background:#a81b60;border-color:#a81b60}
+.overlay.drawing-zone .interactive{pointer-events:none}
+#zone-dialog{max-height:calc(100dvh - 24px);overflow:auto}
+.zone-vertex{padding:9px 0 2px;border-top:1px solid #41606a}
+.zone-vertex .eyebrow{margin-bottom:6px;color:#ffb4d2}
+.zone-error{color:#ffb0ab;font-size:12px}
+@media(max-width:600px){
+  .zone-controls{top:64px;left:58px;right:10px;justify-content:space-between;gap:3px;padding:6px}
+  .zone-controls span{font-size:9px}
+  .zone-controls .button{font-size:9px;padding:8px 5px}
+}

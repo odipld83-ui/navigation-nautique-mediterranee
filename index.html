@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=dashboard-2">
+    <link rel="stylesheet" href="./styles.css?v=zones-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -40,8 +40,15 @@
             <button id="add-point-button" class="tool-button" title="Activez ce mode pour créer un point sur la carte">＋ Point</button>
             <button id="measure-button" class="tool-button" title="Mesurer un azimut et une distance">↗ Azimut / distance</button>
             <button id="route-button" class="tool-button" title="Touchez deux points pour créer un rail">⌁ Rail</button>
+            <button id="zone-button" class="tool-button" title="Créer une zone avec plusieurs sommets">⬡ Zone</button>
             <button id="depth-button" class="tool-button" title="Touchez la carte pour interroger la bathymétrie">⌕ Profondeur</button>
             <button id="simulate-button" class="tool-button" title="Touchez la carte pour simuler le GPS">▷ Simuler</button>
+          </div>
+          <div id="zone-controls" class="zone-controls hidden">
+            <span id="zone-count" aria-live="polite">0 sommet</span>
+            <button id="zone-undo" type="button" class="button button-secondary" disabled>Annuler dernier</button>
+            <button id="zone-finish" type="button" class="button zone-primary" disabled>Terminer</button>
+            <button id="zone-cancel" type="button" class="button button-secondary">Annuler</button>
           </div>
           <div id="measure-readout" class="measure-readout hidden" aria-live="polite">
             <div><span>CAP</span><strong id="measure-bearing">—°</strong></div>
@@ -117,6 +124,11 @@
             <label class="button button-secondary full-width import-label">Importer des données (.json)<input id="import-input" type="file" accept="application/json"></label>
           </article>
           <article class="card">
+            <div class="card-top"><span class="eyebrow">MES ZONES</span><span id="zones-count" class="count">0</span></div>
+            <p class="small muted">Zones personnelles en rose. Masquez-les ou modifiez les coordonnées de leurs sommets.</p>
+            <div id="zones-list" class="data-list"></div>
+          </article>
+          <article class="card">
             <div class="card-top"><span class="eyebrow">CATALOGUE DES ÉPAVES</span><span id="wreck-count" class="count">Chargement…</span></div>
             <p class="small muted">Catalogue partiel : positions parfois approximatives, points de mouillage ou lieux de naufrage. Vérifiez la source et les cartes officielles.</p>
             <p class="small muted">Données : <a class="wreck-source" href="https://github.com/submersion-app/site-catalogue/releases/tag/2026.12.13.2" target="_blank" rel="noopener noreferrer">Submersion</a> (© contributeurs OpenStreetMap, UK Hydrographic Office et Wikidata · ODbL 1.0) et <a class="wreck-source" href="https://diffusion.shom.fr/donnees/epaves.html" target="_blank" rel="noopener noreferrer">SHOM</a> (CC BY-SA 4.0, extrait modifié).</p>
@@ -183,6 +195,11 @@
               <p>Touchez « Créer le point et guider » pour enregistrer l’extrémité comme point et ouvrir son guidage. « Déplacer » quitte la mesure sans créer de point.</p>
             </details>
             <details>
+              <summary>Créer et modifier une zone</summary>
+              <p>Dans les outils de la carte, choisissez « Zone », puis touchez la carte pour poser au moins trois sommets. Faites défiler les outils si nécessaire. « Annuler dernier » retire le dernier sommet ; « Terminer » ouvre la fenêtre où nommer la zone et modifier chaque latitude et longitude avant de l’enregistrer. « Annuler » abandonne le tracé en cours.</p>
+              <p>La zone apparaît en rose. Dans « Mes données → Mes zones », vous pouvez modifier son nom et ses coordonnées, la masquer ou la supprimer. En mode « Déplacer », faites glisser un sommet pour le déplacer. Les zones sont enregistrées avec la session et incluses dans les exports JSON.</p>
+            </details>
+            <details>
               <summary>Créer et modifier un rail</summary>
               <p>Choisissez « Rail », puis touchez le départ et l’arrivée. Nommez le rail et enregistrez. Dans « Navigation », « Éditer » permet de modifier son cap, sa longueur en milles nautiques ou les coordonnées de ses deux extrémités. Si vous modifiez les coordonnées, elles déterminent le cap et la longueur.</p>
               <p>Sur la carte, faites glisser un cercle à une extrémité pour déplacer celle-ci. « Masquer / Afficher » dans la liste des rails le cache sans le supprimer ; la fenêtre d’édition propose aussi « Supprimer ».</p>
@@ -208,7 +225,7 @@
             </details>
             <details>
               <summary>Sessions, compte et partage</summary>
-              <p>Dans « Mes données », choisissez une session ou créez-en une avec « Nouvelle session privée ». Sans compte, les données restent sur cet appareil ; avec un compte configuré, elles sont aussi synchronisées en ligne. « Exporter » crée un fichier JSON de vos points, rails et traces ; « Importer » ajoute les données du fichier à la session ouverte. Un élément ayant le même identifiant est remplacé.</p>
+              <p>Dans « Mes données », choisissez une session ou créez-en une avec « Nouvelle session privée ». Sans compte, les données restent sur cet appareil ; avec un compte configuré, elles sont aussi synchronisées en ligne. « Exporter » crée un fichier JSON de vos points, rails, zones et traces ; « Importer » ajoute les données du fichier à la session ouverte. Un élément ayant le même identifiant est remplacé.</p>
               <p>Le bouton « Connexion » propose un compte par pseudo et mot de passe si le service de comptes a été configuré ; sinon seules les sessions locales sont disponibles. La connexion est conservée jusqu’à la déconnexion ou à son expiration. Sans e-mail ni téléphone, un mot de passe perdu ne peut pas être récupéré.</p>
             </details>
             <details>
@@ -245,6 +262,16 @@
           <div class="coordinate-fields"><label>Latitude<input id="route-end-lat" inputmode="decimal" required></label><label>Longitude<input id="route-end-lon" inputmode="decimal" required></label></div>
         </div>
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
+      </form>
+    </dialog>
+    <dialog id="zone-dialog">
+      <form id="zone-form">
+        <div class="dialog-heading"><div><span class="eyebrow">ZONE PERSONNELLE</span><h2>Modifier la zone</h2></div><button type="button" id="close-zone" class="close-button" aria-label="Fermer">×</button></div>
+        <label>Nom de la zone<input id="zone-name" maxlength="100" required></label>
+        <p class="small muted">Modifiez les coordonnées de chaque sommet selon le format choisi dans Réglages.</p>
+        <div id="zone-vertices"></div>
+        <p id="zone-error" class="zone-error" role="alert"></p>
+        <div class="dialog-actions"><button type="button" id="delete-zone" class="button button-danger">Supprimer</button><span></span><button type="button" id="cancel-zone-edit" class="button button-secondary">Annuler</button><button type="submit" class="button zone-primary">Enregistrer</button></div>
       </form>
     </dialog>
     <dialog id="wreck-dialog">
@@ -296,6 +323,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=tuto-1" defer></script>
+    <script src="./app.js?v=zones-1" defer></script>
   </body>
 </html>

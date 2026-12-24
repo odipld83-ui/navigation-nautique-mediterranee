@@ -5,10 +5,10 @@
   const map = $("#map");
   const svg = $("#overlay");
   const tileLayer = $("#tiles");
-  const stores = ["points", "routes", "tracks"];
+  const stores = ["points", "routes", "tracks", "zones"];
   const state = {
     center: { lat: 41.4, lon: 5.2 }, zoom: 7,
-    points: [], routes: [], tracks: [], activeTarget: null,
+    points: [], routes: [], tracks: [], zones: [], zoneDraft: [], activeTarget: null,
     mode: "pan", routeStart: null, simulated: null, position: null,
     measurement: null, guideOrigin: null,
     heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
@@ -31,7 +31,7 @@
 
   function openDatabase(name = state.dbName) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(name, 1);
+      const request = indexedDB.open(name, 2);
       request.onupgradeneeded = () => {
         for (const store of stores) {
           if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: "id" });
@@ -68,7 +68,7 @@
   async function loadData() {
     state.db?.close();
     state.db = await openDatabase();
-    [state.points, state.routes, state.tracks] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
+    [state.points, state.routes, state.tracks, state.zones] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
     renderAll();
   }
 
@@ -177,7 +177,8 @@
     const snapshot = {
       points: Array.isArray(data?.points) ? data.points : [],
       routes: Array.isArray(data?.routes) ? data.routes : [],
-      tracks: Array.isArray(data?.tracks) ? data.tracks : []
+      tracks: Array.isArray(data?.tracks) ? data.tracks : [],
+      zones: Array.isArray(data?.zones) ? data.zones : []
     };
     await Promise.all(stores.map(store => new Promise((resolve, reject) => {
       const transaction = state.db.transaction(store, "readwrite");
@@ -187,7 +188,7 @@
       transaction.oncomplete = resolve;
       transaction.onerror = () => reject(transaction.error);
     })));
-    [state.points, state.routes, state.tracks] = [snapshot.points, snapshot.routes, snapshot.tracks];
+    [state.points, state.routes, state.tracks, state.zones] = [snapshot.points, snapshot.routes, snapshot.tracks, snapshot.zones];
     renderAll();
   }
 
@@ -198,6 +199,7 @@
     state.points = [];
     state.routes = [];
     state.tracks = [];
+    state.zones = [];
     state.activeTarget = null;
     state.guide = false;
     state.guideOrigin = null;
@@ -218,7 +220,7 @@
   }
 
   async function createCloudSession(name) {
-    const emptyData = { points: [], routes: [], tracks: [] };
+    const emptyData = { points: [], routes: [], tracks: [], zones: [] };
     const result = await supabaseRequest("rest/v1/navigation_sessions", {
       method: "POST", body: { name, data: emptyData }, prefer: "return=representation"
     });
@@ -237,6 +239,7 @@
     state.points = [];
     state.routes = [];
     state.tracks = [];
+    state.zones = [];
     state.activeTarget = null;
     state.guide = false;
     state.guideOrigin = null;
@@ -339,6 +342,7 @@
     state.points = [];
     state.routes = [];
     state.tracks = [];
+    state.zones = [];
     state.sessions = [];
     state.sessionId = null;
     state.activeTarget = null;
@@ -685,6 +689,28 @@
     const rect = map.getBoundingClientRect();
     svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     svg.replaceChildren();
+    const drawZone = (vertices, zone = null) => {
+      const positions = vertices.map(screenPosition);
+      if (positions.length > 1) {
+        svg.appendChild(svgElement(zone || vertices.length >= 3 ? "polygon" : "polyline", {
+          points: positions.map(pos => `${pos.x},${pos.y}`).join(" "),
+          fill: vertices.length >= 3 ? "#eb398933" : "none",
+          stroke: "#d51b70", "stroke-width": "3",
+          "stroke-dasharray": zone ? "" : "7 5", class: zone ? "zone-polygon" : "zone-draft"
+        }));
+      }
+      positions.forEach((pos, index) => {
+        svg.appendChild(svgElement("circle", {
+          cx: pos.x, cy: pos.y, r: "8", fill: "#fff2f8", stroke: "#be145e", "stroke-width": "3",
+          class: zone ? "interactive zone-handle" : "zone-draft-handle",
+          ...(zone ? { "data-type": "zone", "data-id": zone.id, "data-end": index } : {})
+        }));
+      });
+    };
+    for (const zone of state.zones) {
+      if (!zone.hidden) drawZone(zone.vertices, zone);
+    }
+    if (state.mode === "zone") drawZone(state.zoneDraft);
     for (const sounding of state.depthSamples) {
       const pos = screenPosition(sounding);
       if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
@@ -900,6 +926,29 @@
       row.querySelector(".edit-button").addEventListener("click", () => editPoint(point));
       row.querySelector(".delete-button").addEventListener("click", () => removePoint(point.id));
       pointsList.appendChild(row);
+    }
+    $("#zones-count").textContent = state.zones.length;
+    const zonesList = $("#zones-list");
+    zonesList.replaceChildren();
+    if (!state.zones.length) zonesList.innerHTML = '<p class="muted small">Aucune zone enregistrée.</p>';
+    for (const zone of state.zones) {
+      const row = document.createElement("div");
+      row.className = "data-row";
+      row.innerHTML = '<div class="data-name"><strong></strong><small></small></div><button class="tiny-button visibility-button"></button><button class="tiny-button edit-button">Éditer</button><button class="tiny-button delete-button" aria-label="Supprimer la zone">×</button>';
+      row.querySelector("strong").textContent = zone.name;
+      row.querySelector("small").textContent = `${zone.vertices.length} sommets`;
+      row.querySelector(".data-name").addEventListener("click", () => {
+        state.center = zone.vertices[0];
+        state.zoom = Math.max(state.zoom, 9);
+        updateTiles();
+      });
+      const visibility = row.querySelector(".visibility-button");
+      visibility.textContent = zone.hidden ? "Afficher" : "Masquer";
+      visibility.setAttribute("aria-label", `${zone.hidden ? "Afficher" : "Masquer"} la zone ${zone.name} sur la carte`);
+      visibility.addEventListener("click", () => toggleVisibility("zones", zone, visibility));
+      row.querySelector(".edit-button").addEventListener("click", () => editZone(zone));
+      row.querySelector(".delete-button").addEventListener("click", () => deleteZone(zone));
+      zonesList.appendChild(row);
     }
     const routesList = $("#routes-list");
     routesList.replaceChildren();
@@ -1138,18 +1187,98 @@
     renderAll();
   }
 
+  function updateZoneControls() {
+    const count = state.zoneDraft.length;
+    $("#zone-count").textContent = `${count} sommet${count > 1 ? "s" : ""}`;
+    $("#zone-undo").disabled = count === 0;
+    $("#zone-finish").disabled = count < 3;
+  }
+
+  function editZone(zone = null) {
+    const dialog = $("#zone-dialog");
+    const vertices = zone ? zone.vertices : state.zoneDraft;
+    dialog.dataset.id = zone?.id || "";
+    $("#zone-name").value = zone?.name || `Zone ${state.zones.length + 1}`;
+    $("#delete-zone").hidden = !zone;
+    $("#zone-error").textContent = "";
+    const container = $("#zone-vertices");
+    container.replaceChildren();
+    vertices.forEach((point, index) => {
+      const field = document.createElement("div");
+      field.className = "zone-vertex";
+      field.innerHTML = '<span class="eyebrow"></span><div class="coordinate-fields"><label>Latitude<input class="zone-lat" required></label><label>Longitude<input class="zone-lon" required></label></div>';
+      field.querySelector(".eyebrow").textContent = `SOMMET ${index + 1}`;
+      const latitude = field.querySelector(".zone-lat"), longitude = field.querySelector(".zone-lon");
+      latitude.value = formatCoordinate(point.lat, true);
+      longitude.value = formatCoordinate(point.lon, false);
+      latitude.dataset.original = latitude.value;
+      longitude.dataset.original = longitude.value;
+      container.appendChild(field);
+    });
+    dialog.showModal();
+  }
+
+  async function saveZone(event) {
+    event.preventDefault();
+    try {
+      const id = $("#zone-dialog").dataset.id;
+      const existing = state.zones.find(zone => zone.id === id);
+      const original = existing ? existing.vertices : state.zoneDraft;
+      const name = $("#zone-name").value.trim();
+      if (!name) throw new Error("Indiquez un nom pour la zone.");
+      const vertices = [...document.querySelectorAll(".zone-vertex")].map((field, index) => {
+        const latitude = field.querySelector(".zone-lat"), longitude = field.querySelector(".zone-lon");
+        const lat = latitude.value.trim() === latitude.dataset.original ? original[index].lat : parseCoordinate(latitude.value);
+        const lon = longitude.value.trim() === longitude.dataset.original ? original[index].lon : parseCoordinate(longitude.value);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+          throw new Error(`Coordonnées du sommet ${index + 1} hors limites.`);
+        }
+        return { lat, lon };
+      });
+      if (vertices.length < 3 || new Set(vertices.map(point => `${point.lat},${point.lon}`)).size < 3) {
+        throw new Error("Une zone nécessite au moins trois sommets différents.");
+      }
+      const zone = { ...(existing || {}), id: existing?.id || uid(), name, vertices };
+      await saveRecord("zones", zone);
+      if (existing) Object.assign(existing, zone);
+      else state.zones.push(zone);
+      $("#zone-dialog").close();
+      if (!existing) setMode("pan");
+      renderAll();
+    } catch (error) {
+      $("#zone-error").textContent = error.message || "Impossible d’enregistrer la zone.";
+    }
+  }
+
+  async function deleteZone(zone) {
+    try {
+      await deleteRecord("zones", zone.id);
+      state.zones = state.zones.filter(item => item.id !== zone.id);
+      if ($("#zone-dialog").open) $("#zone-dialog").close();
+      renderAll();
+    } catch (error) {
+      alert(`Impossible de supprimer la zone : ${error.message}`);
+    }
+  }
+
   function setMode(mode) {
     if (state.mode === "measure" && mode !== "measure") state.measurement = null;
+    if (state.mode === "zone" && mode !== "zone") state.zoneDraft = [];
     state.mode = mode;
     state.routeStart = null;
     $("#pan-button").classList.toggle("active", mode === "pan");
     $("#add-point-button").classList.toggle("active", mode === "point");
     $("#route-button").classList.toggle("active", mode === "route");
+    $("#zone-button").classList.toggle("active", mode === "zone");
+    $("#zone-controls").classList.toggle("hidden", mode !== "zone");
+    svg.classList.toggle("drawing-zone", mode === "zone");
     $("#depth-button").classList.toggle("active", mode === "depth");
     $("#simulate-button").classList.toggle("active", mode === "simulate");
     $("#measure-button").classList.toggle("active", mode === "measure");
-    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour ajouter un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : mode === "simulate" ? "Touchez la carte pour simuler le GPS" : mode === "measure" ? state.measurement ? "Appuyez-glissez pour ajuster l’extrémité de la mesure" : "Touchez la carte pour choisir l’origine de la mesure" : "Déplacement libre · choisissez un outil pour ajouter un point ou un rail";
+    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour ajouter un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "zone" ? "Touchez la carte pour placer les sommets de la zone" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : mode === "simulate" ? "Touchez la carte pour simuler le GPS" : mode === "measure" ? state.measurement ? "Appuyez-glissez pour ajuster l’extrémité de la mesure" : "Touchez la carte pour choisir l’origine de la mesure" : "Déplacement libre · choisissez un outil pour ajouter un point ou un rail";
     updateMeasureReadout();
+    updateZoneControls();
+    renderOverlay();
   }
 
   async function createRoute(start, end) {
@@ -1197,7 +1326,7 @@
       renderOverlay();
       return;
     }
-    const target = event.target.closest?.("[data-type]");
+    const target = state.mode === "zone" ? null : event.target.closest?.("[data-type]");
     state.drag = {
       pointerId: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
       moved: false, type: target?.dataset.type || null, id: target?.dataset.id || null,
@@ -1248,6 +1377,13 @@
           else route.end = pos;
           route.bearing = bearingBetween(route.start, route.end);
           route.length = distanceMeters(route.start, route.end);
+          renderOverlay();
+        }
+      } else if (state.drag.type === "zone") {
+        const zone = state.zones.find(item => item.id === state.drag.id);
+        if (zone) {
+          const rect = map.getBoundingClientRect();
+          zone.vertices[state.drag.end] = pointAtScreen(event.clientX - rect.left, event.clientY - rect.top);
           renderOverlay();
         }
       } else {
@@ -1303,6 +1439,15 @@
       } else if (drag.type === "route") {
         const route = state.routes.find(item => item.id === drag.id);
         if (route) await saveRecord("routes", route);
+      } else if (drag.type === "zone") {
+        const zone = state.zones.find(item => item.id === drag.id);
+        if (zone) {
+          try { await saveRecord("zones", zone); }
+          catch (error) {
+            alert(`Impossible d’enregistrer le déplacement : ${error.message}`);
+            await loadData();
+          }
+        }
       }
       renderAll();
       return;
@@ -1312,9 +1457,19 @@
       if (wreck) showWreck(wreck);
       return;
     }
+    if (drag.type === "zone") {
+      const zone = state.zones.find(item => item.id === drag.id);
+      if (zone) editZone(zone);
+      return;
+    }
     if (drag.type) return;
     const rect = map.getBoundingClientRect(), point = pointAtScreen(event.clientX - rect.left, event.clientY - rect.top);
     if (state.mode === "point") await createPoint(point);
+    else if (state.mode === "zone") {
+      state.zoneDraft.push(point);
+      updateZoneControls();
+      renderOverlay();
+    }
     else if (state.mode === "simulate") {
       state.simulated = point;
       stopLocationWatch();
@@ -1522,7 +1677,7 @@
   }
 
   async function exportData() {
-    const data = { version: 1, exportedAt: new Date().toISOString(), points: state.points, routes: state.routes, tracks: state.tracks };
+    const data = { version: 1, exportedAt: new Date().toISOString(), points: state.points, routes: state.routes, tracks: state.tracks, zones: state.zones };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
@@ -1534,6 +1689,11 @@
   async function importData(file) {
     const data = JSON.parse(await file.text());
     if (!data || !Array.isArray(data.points) || !Array.isArray(data.routes) || !Array.isArray(data.tracks)) throw new Error("Fichier de données non reconnu.");
+    if (data.zones === undefined) data.zones = [];
+    if (!Array.isArray(data.zones) || data.zones.some(zone =>
+      !zone || typeof zone.name !== "string" || !Array.isArray(zone.vertices) || zone.vertices.length < 3 ||
+      zone.vertices.some(point => !point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon) || Math.abs(point.lat) > 90 || Math.abs(point.lon) > 180)
+    )) throw new Error("Zones du fichier invalides.");
     for (const store of stores) {
       const items = data[store];
       for (const item of items) {
@@ -1541,7 +1701,7 @@
         await saveRecord(store, item);
       }
     }
-    [state.points, state.routes, state.tracks] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
+    [state.points, state.routes, state.tracks, state.zones] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
     renderAll();
   }
 
@@ -1627,6 +1787,23 @@
     $("#pan-button").addEventListener("click", () => setMode("pan"));
     $("#measure-button").addEventListener("click", () => setMode("measure"));
     $("#route-button").addEventListener("click", () => setMode("route"));
+    $("#zone-button").addEventListener("click", () => setMode("zone"));
+    $("#zone-undo").addEventListener("click", () => {
+      state.zoneDraft.pop();
+      updateZoneControls();
+      renderOverlay();
+    });
+    $("#zone-cancel").addEventListener("click", () => setMode("pan"));
+    $("#zone-finish").addEventListener("click", () => {
+      if (state.zoneDraft.length >= 3) editZone();
+    });
+    $("#zone-form").addEventListener("submit", saveZone);
+    $("#close-zone").addEventListener("click", () => $("#zone-dialog").close());
+    $("#cancel-zone-edit").addEventListener("click", () => $("#zone-dialog").close());
+    $("#delete-zone").addEventListener("click", () => {
+      const zone = state.zones.find(item => item.id === $("#zone-dialog").dataset.id);
+      if (zone) deleteZone(zone);
+    });
     $("#depth-button").addEventListener("click", () => setMode("depth"));
     $("#simulate-button").addEventListener("click", () => setMode("simulate"));
     $("#new-route-button").addEventListener("click", () => setMode("route"));
