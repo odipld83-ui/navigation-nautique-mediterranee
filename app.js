@@ -1,0 +1,764 @@
+(() => {
+  "use strict";
+
+  const $ = selector => document.querySelector(selector);
+  const map = $("#map");
+  const svg = $("#overlay");
+  const tileLayer = $("#tiles");
+  const dbName = "cap-mediterranee";
+  const stores = ["points", "routes", "tracks"];
+  const state = {
+    center: { lat: 41.4, lon: 5.2 }, zoom: 5,
+    points: [], routes: [], tracks: [], activeTarget: null,
+    mode: "point", routeStart: null, simulated: null, position: null,
+    heading: null, guide: false, compassMode: false,     tracking: false, motionSamples: [],
+    trackPoints: [], drag: null, db: null, watchId: null
+  };
+  const settings = {
+    format: localStorage.getItem("coordinate-format") || "decimal",
+    unit: localStorage.getItem("distance-unit") || "nm",
+    depth: localStorage.getItem("depth-toggle") !== "false",
+    seamarks: localStorage.getItem("seamark-toggle") !== "false"
+  };
+
+  function openDatabase() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(dbName, 1);
+      request.onupgradeneeded = () => {
+        for (const store of stores) {
+          if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: "id" });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function probeDepth(point) {
+    $("#map-message").textContent = "Interrogation de la bathymétrie…";
+    try {
+      const pixel = project(point);
+      const tx = Math.floor(pixel.x / 256), ty = Math.floor(pixel.y / 256);
+      const bounds = tileUrl(state.zoom, tx, ty);
+      if (!bounds) throw new Error("Aucune donnée bathymétrique à cet endroit.");
+      const world = 20037508.342789244, span = world * 2 / (2 ** state.zoom);
+      const minX = -world + bounds.x * span, maxX = minX + span;
+      const maxY = world - bounds.y * span, minY = maxY - span;
+      const params = new URLSearchParams({
+        service: "WMS", version: "1.1.1", request: "GetFeatureInfo",
+        layers: "emodnet:mean_atlas", query_layers: "emodnet:mean_atlas",
+        styles: "", srs: "EPSG:3857", bbox: `${minX},${minY},${maxX},${maxY}`,
+        width: "256", height: "256", x: String(Math.floor(pixel.x - tx * 256)),
+        y: String(Math.floor(pixel.y - ty * 256)), info_format: "text/plain", feature_count: "1"
+      });
+      const response = await fetch(`https://ows.emodnet-bathymetry.eu/wms?${params}`);
+      if (!response.ok) throw new Error(`Service bathymétrique indisponible (${response.status}).`);
+      const text = (await response.text()).trim();
+      const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      const value = lines.find(line => /(?:depth|bathym|value|gray_index|pixel)/i.test(line)) || lines.at(-1);
+      $("#map-message").textContent = value ? `Bathymétrie EMODnet · ${value}` : "Pas de valeur bathymétrique disponible ici.";
+    } catch (error) {
+      $("#map-message").textContent = error instanceof TypeError ? "Bathymétrie indisponible hors ligne ou par le réseau." : error.message;
+    }
+  }
+
+  function dbRequest(store, mode, action) {
+    return new Promise((resolve, reject) => {
+      const transaction = state.db.transaction(store, mode);
+      const request = action(transaction.objectStore(store));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function loadData() {
+    state.db = await openDatabase();
+    [state.points, state.routes, state.tracks] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
+    renderAll();
+  }
+
+  const saveRecord = (store, item) => dbRequest(store, "readwrite", os => os.put(item));
+  const deleteRecord = (store, id) => dbRequest(store, "readwrite", os => os.delete(id));
+  const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const rad = degrees => degrees * Math.PI / 180;
+  const deg = radians => radians * 180 / Math.PI;
+  const normalizeBearing = bearing => (bearing % 360 + 360) % 360;
+
+  function distanceMeters(a, b) {
+    const p1 = rad(a.lat), p2 = rad(b.lat), dp = rad(b.lat - a.lat), dl = rad(b.lon - a.lon);
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 6371008.8 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function bearingBetween(a, b) {
+    const p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
+    return normalizeBearing(deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))));
+  }
+
+  function destination(start, bearing, meters) {
+    const d = meters / 6371008.8, theta = rad(bearing), p1 = rad(start.lat), l1 = rad(start.lon);
+    const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(theta));
+    const l2 = l1 + Math.atan2(Math.sin(theta) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+    return { lat: deg(p2), lon: ((deg(l2) + 540) % 360) - 180 };
+  }
+
+  const metersToNm = meters => meters / 1852;
+  function distanceLabel(meters, unit = settings.unit) {
+    return unit === "nm" ? `${metersToNm(meters).toFixed(2)} NQ` : `${Math.round(meters).toLocaleString("fr-FR")} m`;
+  }
+  function speedLabel(mps) {
+    const knots = mps / 0.514444;
+    return `${knots.toFixed(1)} nd`;
+  }
+
+  function parseCoordinate(raw) {
+    const text = raw.trim().replace(",", ".");
+    const match = text.match(/^(-?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*['′]?\s*(?:(\d+(?:\.\d+)?)\s*(?:["″])?)?)?\s*([NSEW])?$/i);
+    if (!match) throw new Error("Coordonnée invalide.");
+    let value = Math.abs(Number(match[1]));
+    if (match[2]) value += Number(match[2]) / 60;
+    if (match[3]) value += Number(match[3]) / 3600;
+    const hemisphere = match[4]?.toUpperCase();
+    if (Number(match[1]) < 0 || hemisphere === "S" || hemisphere === "W") value *= -1;
+    return value;
+  }
+
+  function formatCoordinate(value, latitude) {
+    const hemi = latitude ? (value < 0 ? "S" : "N") : (value < 0 ? "W" : "E");
+    const abs = Math.abs(value);
+    if (settings.format === "decimal") return `${abs.toFixed(6)}° ${hemi}`;
+    let totalSeconds = Math.round(abs * 36000) / 10;
+    let degrees = Math.floor(totalSeconds / 3600);
+    let remainder = totalSeconds - degrees * 3600;
+    let minutes = Math.floor(remainder / 60);
+    let seconds = remainder - minutes * 60;
+    if (seconds >= 59.95) {
+      seconds = 0;
+      minutes += 1;
+    }
+    if (minutes >= 60) {
+      minutes = 0;
+      degrees += 1;
+    }
+    if (settings.format === "dm") {
+      const minutesDecimal = minutes + seconds / 60;
+      return `${degrees}° ${minutesDecimal.toFixed(3)}′ ${hemi}`;
+    }
+    return `${degrees}° ${minutes}′ ${seconds.toFixed(1)}″ ${hemi}`;
+  }
+
+  function project(point, zoom = state.zoom) {
+    const scale = 256 * 2 ** zoom;
+    const lat = Math.max(-85.05112878, Math.min(85.05112878, point.lat));
+    return {
+      x: (point.lon + 180) / 360 * scale,
+      y: (1 - Math.log(Math.tan(rad(lat)) + 1 / Math.cos(rad(lat))) / Math.PI) / 2 * scale
+    };
+  }
+
+  function unproject(pixel, zoom = state.zoom) {
+    const scale = 256 * 2 ** zoom;
+    return {
+      lon: pixel.x / scale * 360 - 180,
+      lat: deg(Math.atan(Math.sinh(Math.PI * (1 - 2 * pixel.y / scale))))
+    };
+  }
+
+  function screenPosition(point) {
+    const center = project(state.center), p = project(point), rect = map.getBoundingClientRect();
+    return { x: p.x - center.x + rect.width / 2, y: p.y - center.y + rect.height / 2 };
+  }
+
+  function pointAtScreen(x, y) {
+    const center = project(state.center), rect = map.getBoundingClientRect();
+    return unproject({ x: center.x + x - rect.width / 2, y: center.y + y - rect.height / 2 });
+  }
+
+  function tileUrl(z, x, y) {
+    const max = 2 ** z;
+    if (y < 0 || y >= max) return null;
+    x = ((x % max) + max) % max;
+    return { x, y, max };
+  }
+
+  function emodnetUrl(z, x, y) {
+    const max = 2 ** z, size = 2 ** z;
+    const bounds = tileUrl(z, x, y);
+    if (!bounds) return null;
+    const world = 20037508.342789244, span = world * 2 / size;
+    const minX = -world + bounds.x * span, maxX = minX + span;
+    const maxY = world - bounds.y * span, minY = maxY - span;
+    const layers = "emodnet:mean_atlas_contour";
+    return `https://ows.emodnet-bathymetry.eu/wms?service=WMS&version=1.1.1&request=GetMap&layers=${encodeURIComponent(layers)}&styles=&srs=EPSG:3857&bbox=${minX},${minY},${maxX},${maxY}&width=256&height=256&format=image/png&transparent=true`;
+  }
+
+  function updateTiles() {
+    const rect = map.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const center = project(state.center), left = center.x - rect.width / 2, top = center.y - rect.height / 2;
+    const firstX = Math.floor(left / 256), lastX = Math.floor((left + rect.width) / 256);
+    const firstY = Math.floor(top / 256), lastY = Math.floor((top + rect.height) / 256);
+    const frag = document.createDocumentFragment(), z = state.zoom, max = 2 ** z;
+    for (let y = firstY; y <= lastY; y++) {
+      if (y < 0 || y >= max) continue;
+      for (let x = firstX; x <= lastX; x++) {
+        const bounds = tileUrl(z, x, y);
+        if (!bounds) continue;
+        const tile = document.createElement("img");
+        tile.className = "tile";
+        tile.alt = "";
+        tile.draggable = false;
+        tile.loading = "lazy";
+        tile.style.left = `${x * 256 - left}px`;
+        tile.style.top = `${y * 256 - top}px`;
+        tile.src = `https://tile.openstreetmap.org/${z}/${bounds.x}/${bounds.y}.png`;
+        frag.appendChild(tile);
+        if (settings.seamarks) {
+          const sea = document.createElement("img");
+          sea.className = "tile";
+          sea.alt = "";
+          sea.draggable = false;
+          sea.style.left = tile.style.left;
+          sea.style.top = tile.style.top;
+          sea.src = `https://t1.openseamap.org/seamark/${z}/${bounds.x}/${bounds.y}.png`;
+          frag.appendChild(sea);
+        }
+        if (settings.depth) {
+          const depth = document.createElement("img");
+          depth.className = "tile";
+          depth.alt = "";
+          depth.draggable = false;
+          depth.style.left = tile.style.left;
+          depth.style.top = tile.style.top;
+          depth.src = emodnetUrl(z, x, y);
+          frag.appendChild(depth);
+        }
+      }
+    }
+    tileLayer.replaceChildren(frag);
+    renderOverlay();
+  }
+
+  function svgElement(name, attrs = {}) {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    return element;
+  }
+
+  function renderOverlay() {
+    const rect = map.getBoundingClientRect();
+    svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+    svg.replaceChildren();
+    for (const route of state.routes) {
+      const a = screenPosition(route.start), b = screenPosition(route.end);
+      const line = svgElement("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "route-line", stroke: "#087a85", "stroke-width": "3", "stroke-dasharray": "8 5" });
+      line.addEventListener("dblclick", event => { event.stopPropagation(); editRoute(route); });
+      svg.appendChild(line);
+      for (const [index, pos] of [[0, a], [1, b]]) {
+        const handle = svgElement("circle", { cx: pos.x, cy: pos.y, r: "7", fill: "#ecfff9", stroke: "#087a85", "stroke-width": "3", class: "interactive route-handle", "data-type": "route", "data-id": route.id, "data-end": index });
+        handle.addEventListener("click", event => { event.stopPropagation(); editRoute(route); });
+        svg.appendChild(handle);
+      }
+      const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const label = svgElement("text", { x: middle.x + 7, y: middle.y - 7, fill: "#073c45", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke" });
+      label.textContent = `${route.name} · ${route.bearing.toFixed(0)}° · ${distanceLabel(route.length)}`;
+      svg.appendChild(label);
+    }
+    for (const point of state.points) {
+      const pos = screenPosition(point);
+      const selected = point.id === state.activeTarget;
+      const marker = svgElement("g", { class: "interactive", "data-type": "point", "data-id": point.id, transform: `translate(${pos.x} ${pos.y})` });
+      marker.appendChild(svgElement("circle", { r: selected ? "10" : "8", fill: selected ? "#f09b47" : "#08a38d", stroke: "#fff", "stroke-width": "2" }));
+      const label = svgElement("text", { x: "12", y: "4", fill: "#10343e", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke" });
+      label.textContent = point.name;
+      marker.appendChild(label);
+      marker.addEventListener("click", event => { event.stopPropagation(); selectTarget(point); });
+      marker.addEventListener("dblclick", event => { event.stopPropagation(); editPoint(point); });
+      svg.appendChild(marker);
+    }
+    if (state.position) {
+      const pos = screenPosition(state.position);
+      const location = svgElement("g", { transform: `translate(${pos.x} ${pos.y})` });
+      location.appendChild(svgElement("circle", { r: "13", fill: "#258bff", opacity: ".2" }));
+      location.appendChild(svgElement("circle", { r: "6", fill: "#258bff", stroke: "#fff", "stroke-width": "2" }));
+      if (state.heading !== null) {
+        const arrow = svgElement("path", { d: "M0,-19 L-5,-7 L0,-10 L5,-7 Z", fill: "#176bc7", transform: `rotate(${state.heading})` });
+        location.appendChild(arrow);
+      }
+      svg.appendChild(location);
+    }
+  }
+
+  function renderAll() {
+    updateTiles();
+    renderLists();
+    updateNavigation();
+  }
+
+  function renderLists() {
+    $("#points-count").textContent = state.points.length;
+    const pointsList = $("#points-list");
+    pointsList.replaceChildren();
+    if (!state.points.length) pointsList.innerHTML = '<p class="muted small">Aucun point enregistré.</p>';
+    for (const point of state.points) {
+      const row = document.createElement("div");
+      row.className = "data-row";
+      row.innerHTML = `<div class="data-name"><strong></strong><small></small></div><button class="tiny-button">Voir</button><button class="tiny-button delete-button">×</button>`;
+      row.querySelector("strong").textContent = point.name;
+      row.querySelector("small").textContent = `${formatCoordinate(point.lat, true)} · ${formatCoordinate(point.lon, false)}`;
+      row.querySelector(".data-name").addEventListener("click", () => { state.center = { lat: point.lat, lon: point.lon }; state.zoom = Math.max(state.zoom, 9); selectTarget(point); updateTiles(); });
+      row.querySelector(".tiny-button").addEventListener("click", () => editPoint(point));
+      row.querySelector(".delete-button").addEventListener("click", () => removePoint(point.id));
+      pointsList.appendChild(row);
+    }
+    const routesList = $("#routes-list");
+    routesList.replaceChildren();
+    if (!state.routes.length) {
+      routesList.innerHTML = '<div class="list-empty">Aucun rail créé pour le moment.</div>';
+    } else {
+      for (const route of state.routes) {
+        const row = document.createElement("div");
+        row.className = "route-row";
+        row.innerHTML = `<div class="route-name"><strong></strong><small></small></div><button class="tiny-button">Éditer</button>`;
+        row.querySelector("strong").textContent = route.name;
+        row.querySelector("small").textContent = `${route.bearing.toFixed(1)}° · ${distanceLabel(route.length)}`;
+        row.querySelector(".route-name").addEventListener("click", () => { state.center = { lat: (route.start.lat + route.end.lat) / 2, lon: (route.start.lon + route.end.lon) / 2 }; state.zoom = Math.max(state.zoom, 9); updateTiles(); });
+        row.querySelector(".tiny-button").addEventListener("click", () => editRoute(route));
+        routesList.appendChild(row);
+      }
+    }
+    const tracksList = $("#tracks-list");
+    tracksList.replaceChildren();
+    for (const track of state.tracks) {
+      const row = document.createElement("div");
+      row.className = "data-row";
+      row.innerHTML = `<div class="data-name"><strong></strong><small></small></div><button class="tiny-button delete-button">×</button>`;
+      row.querySelector("strong").textContent = track.name;
+      row.querySelector("small").textContent = `${track.points.length} positions · ${new Date(track.createdAt).toLocaleString("fr-FR")}`;
+      row.querySelector(".delete-button").addEventListener("click", async () => {
+        await deleteRecord("tracks", track.id);
+        state.tracks = state.tracks.filter(item => item.id !== track.id);
+        renderLists();
+      });
+      tracksList.appendChild(row);
+    }
+    renderOverlay();
+  }
+
+  function updateNavigation() {
+    const position = state.position;
+    $("#position-readout").textContent = position ? `${formatCoordinate(position.lat, true)} ${formatCoordinate(position.lon, false)}` : "Position indisponible";
+    $("#motion-readout").textContent = position ? `${position.speed != null ? speedLabel(position.speed) : "—"} / ${position.heading != null ? `${position.heading.toFixed(0)}°` : "—"}` : "—";
+    const target = state.points.find(point => point.id === state.activeTarget);
+    $("#target-empty").classList.toggle("hidden", !!target);
+    $("#target-details").classList.toggle("hidden", !target);
+    if (target) {
+      $("#target-name").textContent = target.name;
+      if (position) {
+        const bearing = bearingBetween(position, target), meters = distanceMeters(position, target);
+        $("#target-bearing").textContent = `${bearing.toFixed(1)}°`;
+        $("#target-distance").textContent = distanceLabel(meters);
+        $("#guide-bearing").textContent = `${bearing.toFixed(0)}°`;
+        $("#guide-distance").textContent = distanceLabel(meters);
+        $("#guide-arrow").style.transform = `rotate(${bearing}deg)`;
+        $("#guide-state").textContent = state.guide ? "Guidage actif" : "Prêt";
+      } else {
+        $("#target-bearing").textContent = "—";
+        $("#target-distance").textContent = "GPS requis";
+        $("#guide-bearing").textContent = "—°";
+        $("#guide-distance").textContent = "Activez le GPS";
+      }
+    } else {
+      $("#guide-bearing").textContent = "—°";
+      $("#guide-distance").textContent = "Choisissez une destination";
+      $("#guide-state").textContent = "Inactif";
+    }
+    renderOverlay();
+  }
+
+  function selectTarget(point) {
+    state.activeTarget = point.id;
+    $("#map-message").textContent = `Destination : ${point.name}`;
+    renderAll();
+  }
+
+  async function createPoint(latlon) {
+    const point = { id: uid(), name: `Point ${state.points.length + 1}`, lat: latlon.lat, lon: latlon.lon };
+    state.points.push(point);
+    await saveRecord("points", point);
+    state.activeTarget = point.id;
+    setMode("point");
+    renderAll();
+    editPoint(point);
+  }
+
+  function editPoint(point) {
+    $("#dialog-title").textContent = "Modifier le point";
+    $("#point-fields").classList.remove("hidden");
+    $("#route-fields").classList.add("hidden");
+    $("#point-name").required = true;
+    $("#point-lat").required = true;
+    $("#point-lon").required = true;
+    $("#route-name").required = false;
+    $("#point-name").value = point.name;
+    $("#point-lat").value = formatCoordinate(point.lat, true);
+    $("#point-lon").value = formatCoordinate(point.lon, false);
+    $("#delete-item").classList.remove("hidden");
+    $("#edit-dialog").dataset.kind = "point";
+    $("#edit-dialog").dataset.id = point.id;
+    $("#edit-dialog").showModal();
+  }
+
+  function editRoute(route) {
+    $("#dialog-title").textContent = "Modifier le rail";
+    $("#point-fields").classList.add("hidden");
+    $("#route-fields").classList.remove("hidden");
+    $("#point-name").required = false;
+    $("#point-lat").required = false;
+    $("#point-lon").required = false;
+    $("#route-name").required = true;
+    $("#route-name").value = route.name;
+    $("#route-bearing-input").value = route.bearing.toFixed(1);
+    $("#route-length-input").value = metersToNm(route.length).toFixed(2);
+    $("#delete-item").classList.remove("hidden");
+    $("#edit-dialog").dataset.kind = "route";
+    $("#edit-dialog").dataset.id = route.id;
+    $("#edit-dialog").showModal();
+  }
+
+  async function removePoint(id) {
+    state.points = state.points.filter(point => point.id !== id);
+    await deleteRecord("points", id);
+    if (state.activeTarget === id) state.activeTarget = null;
+    renderAll();
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    state.routeStart = null;
+    $("#add-point-button").classList.toggle("active", mode === "point");
+    $("#route-button").classList.toggle("active", mode === "route");
+    $("#depth-button").classList.toggle("active", mode === "depth");
+    $("#simulate-button").classList.toggle("active", mode === "simulate");
+    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour créer un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : "Touchez la carte pour simuler le GPS";
+  }
+
+  async function createRoute(start, end) {
+    const route = { id: uid(), name: `Rail ${state.routes.length + 1}`, start, end, bearing: bearingBetween(start, end), length: distanceMeters(start, end) };
+    state.routes.push(route);
+    await saveRecord("routes", route);
+    setMode("point");
+    renderAll();
+    editRoute(route);
+  }
+
+  function pointerDown(event) {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.target.closest?.("button")) return;
+    const target = event.target.closest?.("[data-type]");
+    state.drag = {
+      pointerId: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
+      moved: false, type: target?.dataset.type || null, id: target?.dataset.id || null,
+      end: Number(target?.dataset.end), startCenter: project(state.center)
+    };
+    map.setPointerCapture(event.pointerId);
+    if (target) event.stopPropagation();
+  }
+
+  function pointerMove(event) {
+    if (!state.drag || state.drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - state.drag.lastX, dy = event.clientY - state.drag.lastY;
+    if (Math.hypot(event.clientX - state.drag.x, event.clientY - state.drag.y) > 5) state.drag.moved = true;
+    if (state.drag.moved) {
+      if (state.drag.type === "point") {
+        const point = state.points.find(item => item.id === state.drag.id);
+        if (point) Object.assign(point, pointAtScreen(event.clientX - map.getBoundingClientRect().left, event.clientY - map.getBoundingClientRect().top));
+        renderOverlay();
+      } else if (state.drag.type === "route") {
+        const route = state.routes.find(item => item.id === state.drag.id);
+        if (route) {
+          const pos = pointAtScreen(event.clientX - map.getBoundingClientRect().left, event.clientY - map.getBoundingClientRect().top);
+          if (state.drag.end === 0) route.start = pos;
+          else route.end = pos;
+          route.bearing = bearingBetween(route.start, route.end);
+          route.length = distanceMeters(route.start, route.end);
+          renderOverlay();
+        }
+      } else {
+        const scale = 256 * 2 ** state.zoom;
+        state.center = unproject({ x: state.drag.startCenter.x - (event.clientX - state.drag.x), y: state.drag.startCenter.y - (event.clientY - state.drag.y) });
+        updateTiles();
+      }
+    }
+    state.drag.lastX = event.clientX;
+    state.drag.lastY = event.clientY;
+  }
+
+  async function pointerUp(event) {
+    if (!state.drag || state.drag.pointerId !== event.pointerId) return;
+    const drag = state.drag;
+    state.drag = null;
+    if (drag.moved) {
+      if (drag.type === "point") {
+        const point = state.points.find(item => item.id === drag.id);
+        if (point) await saveRecord("points", point);
+      } else if (drag.type === "route") {
+        const route = state.routes.find(item => item.id === drag.id);
+        if (route) await saveRecord("routes", route);
+      }
+      renderAll();
+      return;
+    }
+    if (drag.type) return;
+    const rect = map.getBoundingClientRect(), point = pointAtScreen(event.clientX - rect.left, event.clientY - rect.top);
+    if (state.mode === "point") await createPoint(point);
+    else if (state.mode === "simulate") {
+      state.simulated = point;
+      state.position = { ...point, speed: 0, heading: null };
+      state.watchId !== null && navigator.geolocation?.clearWatch(state.watchId);
+      state.watchId = null;
+      $("#gps-status").classList.add("on");
+      $("#gps-status").innerHTML = "<i></i> GPS simulé";
+      setMode("point");
+      renderAll();
+    } else if (state.mode === "depth") {
+      await probeDepth(point);
+    } else if (state.mode === "route") {
+      if (!state.routeStart) {
+        state.routeStart = point;
+        $("#map-message").textContent = "Touchez la carte pour définir l’arrivée du rail";
+      } else {
+        await createRoute(state.routeStart, point);
+      }
+    }
+  }
+
+  function zoomBy(delta) {
+    state.zoom = Math.max(2, Math.min(18, state.zoom + delta));
+    updateTiles();
+  }
+
+  function enableGps() {
+    if (!navigator.geolocation) {
+      $("#gps-status").innerHTML = "<i></i> GPS indisponible";
+      return;
+    }
+    if (state.watchId !== null) {
+      navigator.geolocation.clearWatch(state.watchId);
+      state.watchId = null;
+      state.simulated = null;
+      $("#gps-status").innerHTML = "<i></i> GPS inactif";
+      $("#gps-status").classList.remove("on");
+      return;
+    }
+    $("#gps-status").innerHTML = "<i></i> Recherche GPS…";
+    state.watchId = navigator.geolocation.watchPosition(position => {
+      const coords = position.coords, current = { lat: coords.latitude, lon: coords.longitude, speed: coords.speed, heading: coords.heading };
+      if (current.speed == null && state.position) {
+        const elapsed = (position.timestamp - (state.position.timestamp || position.timestamp)) / 1000;
+        if (elapsed > 0) current.speed = distanceMeters(state.position, current) / elapsed;
+      }
+      current.timestamp = position.timestamp;
+      state.position = current;
+      if (current.heading != null) state.heading = current.heading;
+      state.motionSamples.push({ lat: current.lat, lon: current.lon, timestamp: position.timestamp });
+      state.motionSamples = state.motionSamples.filter(sample => sample.timestamp >= position.timestamp - 30000);
+      if (state.tracking) {
+        const last = state.trackPoints[state.trackPoints.length - 1];
+        if (!last || position.timestamp - last.timestamp > 1000) state.trackPoints.push({ lat: current.lat, lon: current.lon, timestamp: position.timestamp });
+        $("#save-track-button").disabled = state.trackPoints.length < 2;
+      }
+      $("#gps-status").innerHTML = "<i></i> GPS actif";
+      $("#gps-status").classList.add("on");
+      $("#gps-button").textContent = "◎ GPS actif";
+      updateDrift();
+      renderAll();
+    }, error => {
+      state.watchId = null;
+      $("#gps-status").innerHTML = `<i></i> ${error.code === 1 ? "Accès refusé" : "GPS indisponible"}`;
+      $("#gps-status").classList.remove("on");
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+  }
+
+  function updateDrift() {
+    const cutoff = Date.now() - 30000;
+    const samples = state.motionSamples.filter(point => point.timestamp >= cutoff);
+    if (samples.length < 2) return;
+    const first = samples[0], last = samples[samples.length - 1], elapsed = (last.timestamp - first.timestamp) / 1000;
+    if (elapsed < 5) return;
+    const speed = distanceMeters(first, last) / elapsed, bearing = bearingBetween(first, last);
+    $("#drift-readout").textContent = `${speedLabel(speed)} · ${bearing.toFixed(0)}°`;
+  }
+
+  async function saveDialog(event) {
+    if (event.submitter?.value !== "save") return;
+    event.preventDefault();
+    const dialog = $("#edit-dialog"), kind = dialog.dataset.kind, id = dialog.dataset.id;
+    try {
+      if (kind === "point") {
+        const point = state.points.find(item => item.id === id);
+        const lat = parseCoordinate($("#point-lat").value), lon = parseCoordinate($("#point-lon").value);
+        if (lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new Error("Latitude ou longitude hors limites.");
+        Object.assign(point, { name: $("#point-name").value.trim(), lat, lon });
+        await saveRecord("points", point);
+      } else {
+        const route = state.routes.find(item => item.id === id);
+        const bearing = normalizeBearing(Number($("#route-bearing-input").value));
+        const length = Number($("#route-length-input").value) * 1852;
+        if (!Number.isFinite(bearing) || !Number.isFinite(length) || length <= 0) throw new Error("Cap ou longueur invalide.");
+        route.name = $("#route-name").value.trim();
+        route.bearing = bearing;
+        route.length = length;
+        route.end = destination(route.start, bearing, length);
+        await saveRecord("routes", route);
+      }
+      dialog.close();
+      renderAll();
+    } catch (error) {
+      alert(error.message || "Impossible d’enregistrer les modifications.");
+    }
+  }
+
+  async function deleteDialogItem() {
+    const dialog = $("#edit-dialog"), id = dialog.dataset.id, kind = dialog.dataset.kind;
+    if (kind === "point") await removePoint(id);
+    if (kind === "route") {
+      state.routes = state.routes.filter(route => route.id !== id);
+      await deleteRecord("routes", id);
+    }
+    dialog.close();
+    renderAll();
+  }
+
+  async function exportData() {
+    const data = { version: 1, exportedAt: new Date().toISOString(), points: state.points, routes: state.routes, tracks: state.tracks };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `cap-mediterranee-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  async function importData(file) {
+    const data = JSON.parse(await file.text());
+    if (!data || !Array.isArray(data.points) || !Array.isArray(data.routes) || !Array.isArray(data.tracks)) throw new Error("Fichier de données non reconnu.");
+    for (const store of stores) {
+      const items = data[store];
+      for (const item of items) {
+        if (!item.id) item.id = uid();
+        await saveRecord(store, item);
+      }
+    }
+    [state.points, state.routes, state.tracks] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
+    renderAll();
+  }
+
+  async function saveTrack() {
+    const track = { id: uid(), name: `Trace ${new Date().toLocaleString("fr-FR")}`, createdAt: new Date().toISOString(), points: state.trackPoints.slice() };
+    await saveRecord("tracks", track);
+    state.tracks.push(track);
+    state.trackPoints = [];
+    $("#save-track-button").disabled = true;
+    renderLists();
+  }
+
+  function initCompass() {
+    window.addEventListener("deviceorientation", event => {
+      const heading = event.webkitCompassHeading ?? (event.alpha == null ? null : 360 - event.alpha);
+      if (heading == null) return;
+      state.heading = normalizeBearing(heading);
+      $("#mini-compass").style.transform = `rotate(${-state.heading}deg)`;
+      renderOverlay();
+      updateNavigation();
+    }, true);
+  }
+
+  function init() {
+    $("#coordinate-format").value = settings.format;
+    $("#distance-unit").value = settings.unit;
+    $("#depth-toggle").checked = settings.depth;
+    $("#seamark-toggle").checked = settings.seamarks;
+    $("#gps-button").addEventListener("click", enableGps);
+    $("#zoom-in").addEventListener("click", () => zoomBy(1));
+    $("#zoom-out").addEventListener("click", () => zoomBy(-1));
+    $("#center-button").addEventListener("click", () => {
+      if (state.position) state.center = { lat: state.position.lat, lon: state.position.lon };
+      updateTiles();
+    });
+    $("#add-point-button").addEventListener("click", () => setMode("point"));
+    $("#route-button").addEventListener("click", () => setMode("route"));
+    $("#depth-button").addEventListener("click", () => setMode("depth"));
+    $("#simulate-button").addEventListener("click", () => setMode("simulate"));
+    $("#new-route-button").addEventListener("click", () => setMode("route"));
+    $("#clear-target").addEventListener("click", () => { state.activeTarget = null; state.guide = false; renderAll(); });
+    $("#guide-button").addEventListener("click", () => {
+      state.guide = !state.guide;
+      $("#guide-button").textContent = state.guide ? "✓ Guidage actif" : "◎ Rejoindre ce point";
+      $("#guide-state").textContent = state.guide ? "Guidage actif" : "Prêt";
+    });
+    $("#compass-button").addEventListener("click", () => {
+      state.compassMode = !state.compassMode;
+      $("#compass-button").classList.toggle("active", state.compassMode);
+      $("#map-message").textContent = state.compassMode ? "Boussole activée · autorisez l’orientation du téléphone" : "Boussole désactivée";
+      if (state.compassMode && window.DeviceOrientationEvent && typeof window.DeviceOrientationEvent.requestPermission === "function") {
+        window.DeviceOrientationEvent.requestPermission().then(result => {
+          if (result !== "granted") $("#map-message").textContent = "Accès à la boussole refusé";
+        }).catch(error => console.warn("Permission boussole :", error));
+      }
+    });
+    $("#track-toggle").addEventListener("click", () => {
+      state.tracking = !state.tracking;
+      $("#track-toggle").textContent = state.tracking ? "■ Arrêter" : "● Démarrer";
+      $("#track-toggle").classList.toggle("button-danger", state.tracking);
+      $("#track-state").textContent = state.tracking ? "Enregistrement" : "Arrêté";
+      if (state.tracking) state.trackPoints = state.position ? [{ lat: state.position.lat, lon: state.position.lon, timestamp: Date.now() }] : [];
+    });
+    $("#save-track-button").addEventListener("click", saveTrack);
+    $("#export-button").addEventListener("click", exportData);
+    $("#import-input").addEventListener("change", async event => {
+      try { if (event.target.files[0]) await importData(event.target.files[0]); }
+      catch (error) { alert(error.message || "Impossible d’importer ce fichier."); }
+      event.target.value = "";
+    });
+    $("#coordinate-format").addEventListener("change", event => { settings.format = event.target.value; localStorage.setItem("coordinate-format", settings.format); renderLists(); updateNavigation(); });
+    $("#distance-unit").addEventListener("change", event => { settings.unit = event.target.value; localStorage.setItem("distance-unit", settings.unit); renderLists(); updateNavigation(); });
+    $("#depth-toggle").addEventListener("change", event => { settings.depth = event.target.checked; localStorage.setItem("depth-toggle", settings.depth); updateTiles(); });
+    $("#seamark-toggle").addEventListener("change", event => { settings.seamarks = event.target.checked; localStorage.setItem("seamark-toggle", settings.seamarks); updateTiles(); });
+    $("#keep-screen").addEventListener("change", async event => {
+      if (!("wakeLock" in navigator)) return;
+      if (event.target.checked) {
+        try { window.screenLock = await navigator.wakeLock.request("screen"); }
+        catch (error) { console.warn("Verrouillage écran :", error); }
+      } else if (window.screenLock) {
+        await window.screenLock.release();
+        window.screenLock = null;
+      }
+    });
+    $("#edit-form").addEventListener("submit", saveDialog);
+    $("#delete-item").addEventListener("click", deleteDialogItem);
+    map.addEventListener("pointerdown", pointerDown);
+    map.addEventListener("pointermove", pointerMove);
+    map.addEventListener("pointerup", pointerUp);
+    map.addEventListener("pointercancel", () => { state.drag = null; });
+    map.addEventListener("wheel", event => { event.preventDefault(); zoomBy(event.deltaY < 0 ? 1 : -1); }, { passive: false });
+    window.addEventListener("resize", updateTiles);
+    document.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(item => item.classList.toggle("active", item === tab));
+      document.querySelectorAll(".panel").forEach(panel => panel.classList.toggle("active", panel.id === tab.dataset.panel));
+    }));
+    $("#offline-button").addEventListener("click", () => {
+      $("#map-message").textContent = navigator.onLine ? "Application disponible hors ligne · fonds de carte non garantis" : "Mode hors ligne · fonds de carte indisponibles";
+    });
+    window.addEventListener("online", () => document.body.classList.add("online"));
+    window.addEventListener("offline", () => document.body.classList.remove("online"));
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Service worker :", error));
+    initCompass();
+    loadData().catch(error => {
+      console.error("Base locale indisponible :", error);
+      $("#map-message").textContent = "Stockage local indisponible dans ce navigateur";
+    });
+  }
+
+  init();
+})();

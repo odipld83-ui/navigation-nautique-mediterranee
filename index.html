@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#082d3c">
+    <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css">
+    <title>Cap Méditerranée — Navigation nautique</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Cap Méditerranée, accueil">
+        <span class="brand-mark">✦</span>
+        <span><strong>CAP MÉDITERRANÉE</strong><small>Navigation &amp; bathymétrie</small></span>
+      </a>
+      <div class="top-actions">
+        <span id="gps-status" class="status-pill"><i></i> GPS inactif</span>
+        <button id="gps-button" class="button button-primary">◎ Ma position</button>
+        <button id="offline-button" class="icon-button" title="État hors ligne" aria-label="État hors ligne">⌁</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="map-shell" aria-label="Carte de navigation interactive">
+        <div id="map" class="map">
+          <div id="tiles" class="tiles"></div>
+          <svg id="overlay" class="overlay" aria-label="Points et routes"></svg>
+          <div class="map-controls">
+            <button id="zoom-in" aria-label="Zoom avant">+</button>
+            <button id="zoom-out" aria-label="Zoom arrière">−</button>
+            <button id="center-button" aria-label="Centrer la carte">⌖</button>
+          </div>
+          <div class="map-tools">
+            <button id="add-point-button" class="tool-button active" title="Touchez la carte pour créer un point">＋ Point</button>
+            <button id="route-button" class="tool-button" title="Touchez deux points pour créer un rail">⌁ Rail</button>
+            <button id="depth-button" class="tool-button" title="Touchez la carte pour interroger la bathymétrie">⌕ Profondeur</button>
+            <button id="simulate-button" class="tool-button" title="Touchez la carte pour simuler le GPS">▷ Simuler</button>
+          </div>
+          <div id="map-message" class="map-message">Touchez la carte pour créer un point</div>
+          <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet</div>
+        </div>
+        <div class="bottom-readout">
+          <div><span class="readout-label">POSITION</span><strong id="position-readout">—</strong></div>
+          <div><span class="readout-label">VITESSE / CAP</span><strong id="motion-readout">—</strong></div>
+          <div><span class="readout-label">DÉRIVE</span><strong id="drift-readout">En attente</strong></div>
+          <button id="compass-button" class="compass-button"><span>◉</span> Boussole</button>
+        </div>
+      </section>
+
+      <aside class="side-panel">
+        <nav class="tabs" aria-label="Outils de navigation">
+          <button class="tab active" data-panel="nav-panel">Navigation</button>
+          <button class="tab" data-panel="data-panel">Mes données</button>
+          <button class="tab" data-panel="settings-panel">Réglages</button>
+        </nav>
+
+        <section id="nav-panel" class="panel active">
+          <div class="panel-heading"><div><span class="eyebrow">EN DIRECT</span><h1>Navigation</h1></div><span class="live-dot"></span></div>
+          <article class="card destination-card">
+            <div class="card-top"><span class="eyebrow">AZIMUT &amp; DISTANCE</span><button id="clear-target" class="text-button">Effacer</button></div>
+            <div class="target-empty" id="target-empty">Sélectionnez un point sur la carte<br>pour afficher sa route.</div>
+            <div id="target-details" class="target-details hidden">
+              <strong id="target-name">Point</strong>
+              <div class="target-grid"><div><span>CAP</span><b id="target-bearing">—</b></div><div><span>DISTANCE</span><b id="target-distance">—</b></div></div>
+              <button id="guide-button" class="button button-primary full-width">◎ Rejoindre ce point</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-top"><span class="eyebrow">ROUTE ACTIVE</span><button id="new-route-button" class="text-button">+ Nouveau rail</button></div>
+            <div id="routes-list" class="list-empty">Aucun rail créé pour le moment.</div>
+          </article>
+
+          <article class="card compass-card">
+            <div class="card-top"><span class="eyebrow">GUIDAGE AU POINT</span><span id="guide-state" class="muted">Inactif</span></div>
+            <div class="guide-row"><div id="mini-compass" class="mini-compass"><span id="guide-arrow">↑</span><i>N</i></div><div><strong id="guide-bearing">—°</strong><small id="guide-distance">Choisissez une destination</small></div></div>
+          </article>
+          <p class="safety-note">Outil d’aide non certifié. Ne remplace pas les cartes marines officielles, les instruments homologués ni les consignes de sécurité.</p>
+        </section>
+
+        <section id="data-panel" class="panel">
+          <div class="panel-heading"><div><span class="eyebrow">STOCKAGE LOCAL</span><h1>Mes données</h1></div></div>
+          <article class="card">
+            <div class="card-top"><span class="eyebrow">POINTS DE ROUTE</span><span id="points-count" class="count">0</span></div>
+            <div id="points-list" class="data-list"></div>
+            <button id="export-button" class="button button-secondary full-width">Exporter mes données (.json)</button>
+            <label class="button button-secondary full-width import-label">Importer des données (.json)<input id="import-input" type="file" accept="application/json"></label>
+          </article>
+          <article class="card">
+            <div class="card-top"><span class="eyebrow">TRACÉ GPS</span><span id="track-state" class="muted">Arrêté</span></div>
+            <p class="muted small">Enregistrez votre trace pendant la navigation. Elle reste sur cet appareil.</p>
+            <div class="button-row"><button id="track-toggle" class="button button-primary">● Démarrer</button><button id="save-track-button" class="button button-secondary" disabled>Enregistrer</button></div>
+            <div id="tracks-list" class="data-list"></div>
+          </article>
+        </section>
+
+        <section id="settings-panel" class="panel">
+          <div class="panel-heading"><div><span class="eyebrow">PRÉFÉRENCES</span><h1>Réglages</h1></div></div>
+          <article class="card settings-card">
+            <label>Format des coordonnées
+              <select id="coordinate-format"><option value="decimal">Degrés décimaux</option><option value="dm">Degrés + minutes</option><option value="dms">Degrés, minutes, secondes</option></select>
+            </label>
+            <label>Distance
+              <select id="distance-unit"><option value="nm">Milles nautiques (NQ)</option><option value="m">Mètres</option></select>
+            </label>
+            <label class="check-row"><input id="depth-toggle" type="checkbox" checked> Bathymétrie EMODnet</label>
+            <label class="check-row"><input id="seamark-toggle" type="checkbox" checked> Aides à la navigation</label>
+            <label class="check-row"><input id="keep-screen" type="checkbox"> Garder l’écran allumé</label>
+            <p class="small muted">Le GPS nécessite une connexion HTTPS, l’autorisation de localisation et, sur certains appareils, le réglage de précision maximale.</p>
+            <p class="small muted">Les cartes en ligne sont chargées à la demande. Hors connexion, l’application, vos données et le GPS restent disponibles; les fonds de carte déjà consultés ne sont pas garantis hors ligne.</p>
+          </article>
+          <article class="card">
+            <span class="eyebrow">FONDS CARTOGRAPHIQUES</span>
+            <p class="small muted">OpenStreetMap et OpenSeaMap fournissent un contexte et des aides à la navigation. La bathymétrie EMODnet est un modèle de relief du fond, pas une carte marine officielle; résolution et couverture varient selon la zone.</p>
+          </article>
+        </section>
+      </aside>
+    </main>
+
+    <dialog id="edit-dialog">
+      <form method="dialog" id="edit-form">
+        <div class="dialog-heading"><div><span class="eyebrow">ÉDITION</span><h2 id="dialog-title">Modifier le point</h2></div><button class="close-button" value="cancel" aria-label="Fermer">×</button></div>
+        <div id="point-fields">
+          <label>Nom<input id="point-name" maxlength="40" required></label>
+          <div class="coordinate-fields"><label>Latitude<input id="point-lat" inputmode="decimal" required></label><label>Longitude<input id="point-lon" inputmode="decimal" required></label></div>
+        </div>
+        <div id="route-fields" class="hidden">
+          <label>Nom du rail<input id="route-name" maxlength="40" required></label>
+          <div class="coordinate-fields"><label>Cap (°)<input id="route-bearing-input" type="number" min="0" max="359.9" step="0.1"></label><label>Longueur (NQ)<input id="route-length-input" type="number" min="0.01" step="0.01"></label></div>
+        </div>
+        <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
+      </form>
+    </dialog>
+    <script src="./app.js" defer></script>
+  </body>
+</html>
