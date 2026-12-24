@@ -25,6 +25,11 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Inject public Supabase settings
+        run: node -e "const fs=require('node:fs'); fs.writeFileSync('supabase-config.js', 'window.SUPABASE_CONFIG = '+JSON.stringify({url:process.env.SUPABASE_URL||'',anonKey:process.env.SUPABASE_ANON_KEY||''})+';\\n');"
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .

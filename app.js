@@ -5,17 +5,20 @@
   const map = $("#map");
   const svg = $("#overlay");
   const tileLayer = $("#tiles");
-  const dbName = "cap-mediterranee";
   const stores = ["points", "routes", "tracks"];
   const state = {
     center: { lat: 41.4, lon: 5.2 }, zoom: 7,
     points: [], routes: [], tracks: [], activeTarget: null,
     mode: "pan", routeStart: null, simulated: null, position: null,
+    measurement: null,
     heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
     trackPoints: [], drag: null, pinch: null, pointers: new Map(), depthSamples: [],
     depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
-    db: null, watchId: null
+    db: null, dbName: "cap-mediterranee-guest", watchId: null,
+    account: null, authSession: null, sessions: [], sessionId: null,
+    authMode: "login", syncTimer: null
   };
+  const supabaseConfig = window.SUPABASE_CONFIG || { url: "", anonKey: "" };
   const settings = {
     format: localStorage.getItem("coordinate-format") || "decimal",
     unit: localStorage.getItem("distance-unit") || "nm",
@@ -23,9 +26,9 @@
     seamarks: localStorage.getItem("seamark-toggle") !== "false"
   };
 
-  function openDatabase() {
+  function openDatabase(name = state.dbName) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(dbName, 1);
+      const request = indexedDB.open(name, 1);
       request.onupgradeneeded = () => {
         for (const store of stores) {
           if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: "id" });
@@ -74,13 +77,335 @@
   }
 
   async function loadData() {
+    state.db?.close();
     state.db = await openDatabase();
     [state.points, state.routes, state.tracks] = await Promise.all(stores.map(store => dbRequest(store, "readonly", os => os.getAll())));
     renderAll();
   }
 
-  const saveRecord = (store, item) => dbRequest(store, "readwrite", os => os.put(item));
-  const deleteRecord = (store, id) => dbRequest(store, "readwrite", os => os.delete(id));
+  const saveRecord = (store, item) => dbRequest(store, "readwrite", os => os.put(item)).then(result => {
+    scheduleCloudSync();
+    return result;
+  });
+  const deleteRecord = (store, id) => dbRequest(store, "readwrite", os => os.delete(id)).then(result => {
+    scheduleCloudSync();
+    return result;
+  });
+
+  function configuredSupabase() {
+    const config = window.SUPABASE_CONFIG || supabaseConfig;
+    return Boolean(config.url && config.anonKey);
+  }
+
+  function localSessions() {
+    try {
+      return JSON.parse(localStorage.getItem("cap-local-sessions") || "[]");
+    } catch {
+      return [];
+    }
+  }
+
+  function persistLocalSessions() {
+    localStorage.setItem("cap-local-sessions", JSON.stringify(state.sessions));
+  }
+
+  function renderAccount() {
+    $("#account-button").textContent = state.account ? state.account.email : "Connexion";
+    $("#logout-button").classList.toggle("hidden", !state.account);
+    $("#account-title").textContent = state.account ? "Compte connecté" : state.authMode === "signup" ? "Créer un compte" : "Connexion";
+    $("#account-submit").textContent = state.authMode === "signup" ? "Créer mon compte" : "Connexion";
+    $("#account-mode-toggle").textContent = state.authMode === "signup" ? "J’ai déjà un compte" : "Créer un compte";
+    const select = $("#session-select");
+    select.replaceChildren();
+    if (!state.sessions.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = state.account ? "Aucune session" : "Session locale";
+      select.appendChild(option);
+    }
+    for (const session of state.sessions) {
+      const option = document.createElement("option");
+      option.value = session.id;
+      option.textContent = session.name;
+      select.appendChild(option);
+    }
+    select.value = state.sessionId || "";
+    $("#session-sync-state").textContent = state.account
+      ? "Session privée · synchronisation du compte"
+      : "Session locale · enregistrée uniquement sur cet appareil";
+  }
+
+  function saveAuthSession(session) {
+    state.authSession = {
+      ...session,
+      expires_at: Date.now() + Number(session.expires_in || 3600) * 1000
+    };
+    state.account = session.user;
+    localStorage.setItem("cap-auth-session", JSON.stringify(state.authSession));
+  }
+
+  async function supabaseRequest(path, { method = "GET", body, authenticated = true, prefer } = {}) {
+    if (!configuredSupabase()) throw new Error("Connexion indisponible : le projet Supabase n’est pas encore configuré.");
+    const config = window.SUPABASE_CONFIG || supabaseConfig;
+    if (authenticated && state.authSession?.expires_at < Date.now() + 60000) await refreshAuthSession();
+    const headers = { apikey: config.anonKey };
+    headers.Authorization = `Bearer ${authenticated ? state.authSession?.access_token || config.anonKey : config.anonKey}`;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (prefer) headers.Prefer = prefer;
+    const response = await fetch(`${config.url.replace(/\/$/, "")}/${path}`, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const text = await response.text();
+    let result = null;
+    if (text) {
+      try { result = JSON.parse(text); }
+      catch { result = text; }
+    }
+    if (!response.ok) {
+      const message = result?.msg || result?.message || result?.error_description || result?.error || `Erreur serveur (${response.status}).`;
+      throw new Error(message);
+    }
+    return result;
+  }
+
+  async function refreshAuthSession() {
+    if (!state.authSession?.refresh_token) throw new Error("Reconnectez-vous pour synchroniser votre compte.");
+    const session = await supabaseRequest("auth/v1/token?grant_type=refresh_token", {
+      method: "POST", authenticated: false, body: { refresh_token: state.authSession.refresh_token }
+    });
+    saveAuthSession({ ...session, user: session.user || state.account });
+  }
+
+  async function replaceLocalData(data) {
+    const snapshot = {
+      points: Array.isArray(data?.points) ? data.points : [],
+      routes: Array.isArray(data?.routes) ? data.routes : [],
+      tracks: Array.isArray(data?.tracks) ? data.tracks : []
+    };
+    await Promise.all(stores.map(store => new Promise((resolve, reject) => {
+      const transaction = state.db.transaction(store, "readwrite");
+      const objectStore = transaction.objectStore(store);
+      objectStore.clear();
+      snapshot[store].forEach(item => objectStore.put(item));
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    })));
+    [state.points, state.routes, state.tracks] = [snapshot.points, snapshot.routes, snapshot.tracks];
+    renderAll();
+  }
+
+  async function activateSession(session) {
+    state.sessionId = session.id;
+    const owner = state.account?.id || "local";
+    state.dbName = `cap-mediterranee-${owner}-${session.id}`;
+    state.points = [];
+    state.routes = [];
+    state.tracks = [];
+    state.activeTarget = null;
+    state.guide = false;
+    state.measurement = null;
+    setMode("pan");
+    renderAll();
+    if (state.account) localStorage.setItem(`cap-selected-session-${owner}`, session.id);
+    else localStorage.setItem("cap-selected-local-session", session.id);
+    await loadData();
+    if (state.account) await replaceLocalData(session.data);
+    $("#guide-button").textContent = "◎ Rejoindre ce point";
+    renderAccount();
+  }
+
+  async function fetchCloudSessions() {
+    const sessions = await supabaseRequest("rest/v1/navigation_sessions?select=id,name,data,updated_at&order=updated_at.desc");
+    return Array.isArray(sessions) ? sessions : [];
+  }
+
+  async function createCloudSession(name) {
+    const emptyData = { points: [], routes: [], tracks: [] };
+    const result = await supabaseRequest("rest/v1/navigation_sessions", {
+      method: "POST", body: { name, data: emptyData }, prefer: "return=representation"
+    });
+    const session = Array.isArray(result) ? result[0] : result;
+    if (!session?.id) throw new Error("Le serveur n’a pas renvoyé la nouvelle session.");
+    state.sessions = [session, ...state.sessions];
+    await activateSession(session);
+  }
+
+  async function setupAccount(user) {
+    state.db?.close();
+    state.db = null;
+    state.account = user;
+    state.sessions = [];
+    state.sessionId = null;
+    state.points = [];
+    state.routes = [];
+    state.tracks = [];
+    state.activeTarget = null;
+    state.guide = false;
+    setMode("pan");
+    renderAll();
+    renderAccount();
+    state.sessions = await fetchCloudSessions();
+    if (!state.sessions.length) {
+      await createCloudSession("Ma session");
+    } else {
+      const selected = localStorage.getItem(`cap-selected-session-${user.id}`);
+      const session = state.sessions.find(item => item.id === selected) || state.sessions[0];
+      await activateSession(session);
+    }
+    $("#account-dialog").close();
+    $("#account-message").textContent = "";
+  }
+
+  async function setupLocalSessions() {
+    state.sessions = localSessions();
+    if (!state.sessions.length) {
+      state.sessions = [{ id: uid(), name: "Ma session locale" }];
+      persistLocalSessions();
+    }
+    const selected = localStorage.getItem("cap-selected-local-session");
+    const session = state.sessions.find(item => item.id === selected) || state.sessions[0];
+    await activateSession(session);
+  }
+
+  async function initializeSessions() {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem("cap-auth-session") || "null"); }
+    catch { saved = null; }
+    if (!saved?.user?.id) {
+      await setupLocalSessions();
+      return;
+    }
+    state.authSession = saved;
+    state.account = saved.user;
+    const selectedId = localStorage.getItem(`cap-selected-session-${saved.user.id}`) || "offline";
+    state.sessionId = selectedId;
+    state.dbName = `cap-mediterranee-${saved.user.id}-${selectedId}`;
+    await loadData();
+    renderAccount();
+    if (!configuredSupabase()) {
+      $("#session-sync-state").textContent = "Hors ligne · données privées enregistrées sur cet appareil";
+      return;
+    }
+    try {
+      if (saved.expires_at < Date.now() + 60000) await refreshAuthSession();
+      state.sessions = await fetchCloudSessions();
+      if (!state.sessions.length) await createCloudSession("Ma session");
+      else {
+        const session = state.sessions.find(item => item.id === selectedId) || state.sessions[0];
+        await activateSession(session);
+      }
+    } catch (error) {
+      $("#session-sync-state").textContent = `Hors ligne · ${error.message}`;
+    }
+  }
+
+  async function submitAccountForm(event) {
+    event.preventDefault();
+    const message = $("#account-message");
+    if (!configuredSupabase()) {
+      message.textContent = "L’authentification sera disponible après la configuration du projet Supabase.";
+      return;
+    }
+    const email = $("#account-email").value.trim().toLowerCase();
+    const password = $("#account-password").value;
+    const endpoint = state.authMode === "signup" ? "auth/v1/signup" : "auth/v1/token?grant_type=password";
+    try {
+      message.textContent = "Connexion sécurisée…";
+      const result = await supabaseRequest(endpoint, {
+        method: "POST", authenticated: false, body: { email, password }
+      });
+      if (!result?.access_token || !result.user?.id) {
+        message.textContent = "Compte créé. Vérifie ton e-mail, puis connecte-toi.";
+        state.authMode = "login";
+        renderAccount();
+        return;
+      }
+      saveAuthSession(result);
+      await setupAccount(result.user);
+    } catch (error) {
+      message.textContent = `Impossible de se connecter : ${error.message}`;
+    }
+  }
+
+  async function logout() {
+    state.db?.close();
+    state.points = [];
+    state.routes = [];
+    state.tracks = [];
+    state.sessions = [];
+    state.sessionId = null;
+    state.activeTarget = null;
+    state.guide = false;
+    renderAll();
+    try {
+      if (state.authSession?.access_token && configuredSupabase()) {
+        await supabaseRequest("auth/v1/logout", { method: "POST" });
+      }
+    } catch (error) {
+      console.warn("Déconnexion serveur :", error);
+    }
+    state.db?.close();
+    state.account = null;
+    state.authSession = null;
+    state.sessionId = null;
+    state.sessions = [];
+    localStorage.removeItem("cap-auth-session");
+    await setupLocalSessions();
+    $("#account-dialog").close();
+  }
+
+  async function createSession() {
+    const name = window.prompt("Nom de la nouvelle session privée :", "Nouvelle session");
+    if (!name?.trim()) return;
+    if (state.account) {
+      await createCloudSession(name.trim());
+    } else {
+      const session = { id: uid(), name: name.trim() };
+      state.sessions.push(session);
+      persistLocalSessions();
+      await activateSession(session);
+    }
+  }
+
+  async function selectSession(id) {
+    if (id === state.sessionId) return;
+    const session = state.sessions.find(item => item.id === id);
+    if (!session) return;
+    try {
+      if (state.account) {
+        const latest = await supabaseRequest(`rest/v1/navigation_sessions?id=eq.${encodeURIComponent(id)}&select=id,name,data,updated_at`);
+        if (!latest?.[0]) throw new Error("Session introuvable ou accès refusé.");
+        await activateSession(latest[0]);
+      } else {
+        await activateSession(session);
+      }
+    } catch (error) {
+      $("#session-sync-state").textContent = `Impossible d’ouvrir la session : ${error.message}`;
+      $("#session-select").value = state.sessionId || "";
+    }
+  }
+
+  async function syncCloudSnapshot() {
+    if (!state.account || !state.sessionId || !configuredSupabase()) return;
+    const data = Object.fromEntries(await Promise.all(stores.map(async store => [
+      store, await dbRequest(store, "readonly", objectStore => objectStore.getAll())
+    ])));
+    $("#session-sync-state").textContent = "Synchronisation…";
+    await supabaseRequest(`rest/v1/navigation_sessions?id=eq.${encodeURIComponent(state.sessionId)}`, {
+      method: "PATCH", body: { data }, prefer: "return=minimal"
+    });
+    $("#session-sync-state").textContent = "Session privée · synchronisée";
+  }
+
+  function scheduleCloudSync() {
+    if (!state.account || !state.sessionId || !configuredSupabase()) return;
+    clearTimeout(state.syncTimer);
+    state.syncTimer = setTimeout(() => {
+      syncCloudSnapshot().catch(error => {
+        $("#session-sync-state").textContent = `Non synchronisé · ${error.message}`;
+      });
+    }, 700);
+  }
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const rad = degrees => degrees * Math.PI / 180;
   const deg = radians => radians * 180 / Math.PI;
@@ -333,6 +658,18 @@
       label.textContent = `${sounding.depth.toFixed(0)} m`;
       svg.appendChild(label);
     }
+    if (state.measurement) {
+      const start = screenPosition(state.measurement.start), end = screenPosition(state.measurement.end);
+      svg.appendChild(svgElement("line", {
+        x1: start.x, y1: start.y, x2: end.x, y2: end.y,
+        stroke: "#db6c32", "stroke-width": "3", "stroke-dasharray": "7 5"
+      }));
+      for (const point of [start, end]) {
+        svg.appendChild(svgElement("circle", {
+          cx: point.x, cy: point.y, r: "6", fill: "#fff5ea", stroke: "#db6c32", "stroke-width": "3"
+        }));
+      }
+    }
     for (const route of state.routes) {
       const a = screenPosition(route.start), b = screenPosition(route.end);
       const line = svgElement("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "route-line", stroke: "#087a85", "stroke-width": "3", "stroke-dasharray": "8 5" });
@@ -451,6 +788,7 @@
         $("#target-distance").textContent = "GPS requis";
         $("#guide-bearing").textContent = "—°";
         $("#guide-distance").textContent = "Activez le GPS";
+        $("#guide-state").textContent = state.guide ? "Guidage actif · GPS requis" : "GPS requis";
       }
     } else {
       $("#guide-bearing").textContent = "—°";
@@ -463,6 +801,33 @@
   function selectTarget(point) {
     state.activeTarget = point.id;
     $("#map-message").textContent = `Destination : ${point.name}`;
+    renderAll();
+  }
+
+  function updateMeasureReadout() {
+    const readout = $("#measure-readout");
+    const visible = state.mode === "measure" && !!state.measurement;
+    readout.classList.toggle("hidden", !visible);
+    if (!visible) return;
+    const meters = distanceMeters(state.measurement.start, state.measurement.end);
+    $("#measure-bearing").textContent = `${bearingBetween(state.measurement.start, state.measurement.end).toFixed(1)}°`;
+    $("#measure-distance").textContent = distanceLabel(meters);
+    $("#create-measure-point").disabled = meters < 1;
+  }
+
+  async function createMeasuredPoint() {
+    if (!state.measurement || distanceMeters(state.measurement.start, state.measurement.end) < 1) return;
+    const point = {
+      id: uid(), name: `Point ${state.points.length + 1}`,
+      lat: state.measurement.end.lat, lon: state.measurement.end.lon
+    };
+    state.points.push(point);
+    await saveRecord("points", point);
+    state.activeTarget = point.id;
+    state.guide = true;
+    state.measurement = null;
+    $("#guide-button").textContent = "✓ Guidage actif";
+    setMode("pan");
     renderAll();
   }
 
@@ -518,6 +883,7 @@
   }
 
   function setMode(mode) {
+    if (state.mode === "measure" && mode !== "measure") state.measurement = null;
     state.mode = mode;
     state.routeStart = null;
     $("#pan-button").classList.toggle("active", mode === "pan");
@@ -525,7 +891,9 @@
     $("#route-button").classList.toggle("active", mode === "route");
     $("#depth-button").classList.toggle("active", mode === "depth");
     $("#simulate-button").classList.toggle("active", mode === "simulate");
-    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour ajouter un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : mode === "simulate" ? "Touchez la carte pour simuler le GPS" : "Déplacement libre · choisissez un outil pour ajouter un point ou un rail";
+    $("#measure-button").classList.toggle("active", mode === "measure");
+    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour ajouter un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : mode === "simulate" ? "Touchez la carte pour simuler le GPS" : mode === "measure" ? state.measurement ? "Appuyez-glissez pour ajuster l’extrémité de la mesure" : "Touchez la carte pour choisir l’origine de la mesure" : "Déplacement libre · choisissez un outil pour ajouter un point ou un rail";
+    updateMeasureReadout();
   }
 
   async function createRoute(start, end) {
@@ -559,6 +927,18 @@
     }
     if (state.pointers.size > 2) {
       state.drag = null;
+      return;
+    }
+    if (state.mode === "measure" && state.measurement) {
+      const rect = map.getBoundingClientRect();
+      const end = pointAtScreen(event.clientX - rect.left, event.clientY - rect.top);
+      state.measurement.end = end;
+      state.drag = {
+        pointerId: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
+        moved: false, type: "measure", id: null, end: null, startCenter: project(state.center)
+      };
+      updateMeasureReadout();
+      renderOverlay();
       return;
     }
     const target = event.target.closest?.("[data-type]");
@@ -598,6 +978,11 @@
       if (state.drag.type === "point") {
         const point = state.points.find(item => item.id === state.drag.id);
         if (point) Object.assign(point, pointAtScreen(event.clientX - map.getBoundingClientRect().left, event.clientY - map.getBoundingClientRect().top));
+        renderOverlay();
+      } else if (state.drag.type === "measure") {
+        const rect = map.getBoundingClientRect();
+        state.measurement.end = pointAtScreen(event.clientX - rect.left, event.clientY - rect.top);
+        updateMeasureReadout();
         renderOverlay();
       } else if (state.drag.type === "route") {
         const route = state.routes.find(item => item.id === state.drag.id);
@@ -657,6 +1042,8 @@
       if (drag.type === "point") {
         const point = state.points.find(item => item.id === drag.id);
         if (point) await saveRecord("points", point);
+      } else if (drag.type === "measure") {
+        updateMeasureReadout();
       } else if (drag.type === "route") {
         const route = state.routes.find(item => item.id === drag.id);
         if (route) await saveRecord("routes", route);
@@ -679,6 +1066,11 @@
     } else if (state.mode === "depth") {
       await probeDepth(point);
       setMode("pan");
+    } else if (state.mode === "measure") {
+      state.measurement = { start: point, end: point };
+      $("#map-message").textContent = "Origine choisie · appuyez-glissez vers la destination";
+      updateMeasureReadout();
+      renderOverlay();
     } else if (state.mode === "route") {
       if (!state.routeStart) {
         state.routeStart = point;
@@ -843,6 +1235,7 @@
     });
     $("#add-point-button").addEventListener("click", () => setMode("point"));
     $("#pan-button").addEventListener("click", () => setMode("pan"));
+    $("#measure-button").addEventListener("click", () => setMode("measure"));
     $("#route-button").addEventListener("click", () => setMode("route"));
     $("#depth-button").addEventListener("click", () => setMode("depth"));
     $("#simulate-button").addEventListener("click", () => setMode("simulate"));
@@ -871,6 +1264,25 @@
       if (state.tracking) state.trackPoints = state.position ? [{ lat: state.position.lat, lon: state.position.lon, timestamp: Date.now() }] : [];
     });
     $("#save-track-button").addEventListener("click", saveTrack);
+    $("#create-measure-point").addEventListener("click", createMeasuredPoint);
+    $("#account-button").addEventListener("click", () => {
+      $("#account-message").textContent = state.account
+        ? `Connecté en tant que ${state.account.email}. Les sessions sont privées à ce compte.`
+        : configuredSupabase() ? "" : "Le compte en ligne attend la configuration du projet Supabase.";
+      $("#account-dialog").showModal();
+    });
+    $("#account-mode-toggle").addEventListener("click", () => {
+      state.authMode = state.authMode === "login" ? "signup" : "login";
+      $("#account-message").textContent = "";
+      renderAccount();
+    });
+    $("#account-form").addEventListener("submit", submitAccountForm);
+    document.querySelectorAll("[data-close-account]").forEach(button => button.addEventListener("click", () => $("#account-dialog").close()));
+    $("#logout-button").addEventListener("click", logout);
+    $("#new-session-button").addEventListener("click", () => createSession().catch(error => {
+      $("#session-sync-state").textContent = `Impossible de créer la session : ${error.message}`;
+    }));
+    $("#session-select").addEventListener("change", event => selectSession(event.target.value));
     $("#export-button").addEventListener("click", exportData);
     $("#import-input").addEventListener("change", async event => {
       try { if (event.target.files[0]) await importData(event.target.files[0]); }
@@ -918,7 +1330,10 @@
     $("#offline-button").addEventListener("click", () => {
       $("#map-message").textContent = navigator.onLine ? "Application disponible hors ligne · fonds de carte non garantis" : "Mode hors ligne · fonds de carte indisponibles";
     });
-    window.addEventListener("online", () => document.body.classList.add("online"));
+    window.addEventListener("online", () => {
+      document.body.classList.add("online");
+      scheduleCloudSync();
+    });
     window.addEventListener("offline", () => document.body.classList.remove("online"));
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload());
@@ -927,7 +1342,8 @@
         .catch(error => console.warn("Service worker :", error));
     }
     initCompass();
-    loadData().catch(error => {
+    renderAccount();
+    initializeSessions().catch(error => {
       console.error("Base locale indisponible :", error);
       $("#map-message").textContent = "Stockage local indisponible dans ce navigateur";
     });

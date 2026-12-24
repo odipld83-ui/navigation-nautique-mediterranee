@@ -18,6 +18,7 @@
       </a>
       <div class="top-actions">
         <span id="gps-status" class="status-pill"><i></i> GPS inactif</span>
+        <button id="account-button" class="button button-secondary">Connexion</button>
         <button id="gps-button" class="button button-primary">◎ Ma position</button>
         <button id="offline-button" class="icon-button" title="État hors ligne" aria-label="État hors ligne">⌁</button>
       </div>
@@ -36,9 +37,15 @@
           <div class="map-tools">
             <button id="pan-button" class="tool-button active" title="Mode déplacement de la carte">↖ Déplacer</button>
             <button id="add-point-button" class="tool-button" title="Activez ce mode pour créer un point sur la carte">＋ Point</button>
+            <button id="measure-button" class="tool-button" title="Mesurer un azimut et une distance">↗ Azimut / distance</button>
             <button id="route-button" class="tool-button" title="Touchez deux points pour créer un rail">⌁ Rail</button>
             <button id="depth-button" class="tool-button" title="Touchez la carte pour interroger la bathymétrie">⌕ Profondeur</button>
             <button id="simulate-button" class="tool-button" title="Touchez la carte pour simuler le GPS">▷ Simuler</button>
+          </div>
+          <div id="measure-readout" class="measure-readout hidden" aria-live="polite">
+            <div><span>CAP</span><strong id="measure-bearing">—°</strong></div>
+            <div><span>DISTANCE</span><strong id="measure-distance">—</strong></div>
+            <button id="create-measure-point" class="button button-primary" disabled>Créer le point et guider</button>
           </div>
           <div class="map-key"><i></i> Sondes EMODnet · mètres</div>
           <div id="map-message" class="map-message">Déplacement libre · choisissez un outil pour ajouter un point ou un rail</div>
@@ -87,6 +94,12 @@
           <div class="panel-heading"><div><span class="eyebrow">STOCKAGE LOCAL</span><h1>Mes données</h1></div></div>
           <article class="card">
             <div class="card-top"><span class="eyebrow">POINTS DE ROUTE</span><span id="points-count" class="count">0</span></div>
+            <div class="session-controls">
+              <label for="session-select" class="eyebrow">SESSION PRIVÉE</label>
+              <select id="session-select" aria-label="Session privée"><option value="">Session locale · cet appareil</option></select>
+              <button id="new-session-button" class="button button-secondary full-width">＋ Nouvelle session privée</button>
+              <small id="session-sync-state" class="muted small">Les données locales restent sur cet appareil.</small>
+            </div>
             <div id="points-list" class="data-list"></div>
             <button id="export-button" class="button button-secondary full-width">Exporter mes données (.json)</button>
             <label class="button button-secondary full-width import-label">Importer des données (.json)<input id="import-input" type="file" accept="application/json"></label>
@@ -135,6 +148,18 @@
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
       </form>
     </dialog>
-    <script src="./app.js?v=pan-mode-20261224" defer></script>
+    <dialog id="account-dialog">
+      <form id="account-form">
+        <div class="dialog-heading"><div><span class="eyebrow">COMPTE PERSONNEL</span><h2 id="account-title">Connexion</h2></div><button type="button" class="close-button" data-close-account aria-label="Fermer">×</button></div>
+        <p class="small muted">Chaque compte ne voit que ses propres sessions. Pour transmettre des données, utilisez l’export et l’import JSON.</p>
+        <label>Adresse e-mail<input id="account-email" type="email" autocomplete="email" required></label>
+        <label>Mot de passe<input id="account-password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <div id="account-message" class="account-message" role="status"></div>
+        <div class="dialog-actions"><button type="button" id="account-mode-toggle" class="text-button">Créer un compte</button><span></span><button type="submit" id="account-submit" class="button button-primary">Connexion</button></div>
+        <button type="button" id="logout-button" class="button button-secondary full-width hidden">Se déconnecter</button>
+      </form>
+    </dialog>
+    <script src="./supabase-config.js?v=private-sessions-3" defer></script>
+    <script src="./app.js?v=private-sessions-3" defer></script>
   </body>
 </html>
