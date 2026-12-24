@@ -48,3 +48,7 @@
   .workspace.panel-expanded{grid-template-rows:minmax(min(260px,55%),35%) minmax(0,1fr)}
   .workspace.map-expanded{grid-template-rows:minmax(0,1fr)}
 }
+.map-tools{left:65px;max-width:none;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior-x:contain;scrollbar-width:thin}
+.map-tools .tool-button{flex:0 0 auto;white-space:nowrap;touch-action:pan-x}
+@media(max-width:850px){.map-tools{left:10px;right:10px;max-width:none}}
+@media(max-width:850px){.workspace.panel-expanded .map-tools{left:110px}}

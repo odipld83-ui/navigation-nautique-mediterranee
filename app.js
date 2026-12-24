@@ -1024,7 +1024,7 @@
 
   function pointerDown(event) {
     if (event.button !== undefined && event.button !== 0) return;
-    if (event.target.closest?.("button")) return;
+    if (event.target.closest?.("button, .map-tools")) return;
     state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     map.setPointerCapture(event.pointerId);
     if (state.pointers.size === 2) {
@@ -1557,7 +1557,11 @@
       }
       state.drag = null;
     });
-    map.addEventListener("wheel", event => { event.preventDefault(); zoomBy(event.deltaY < 0 ? 1 : -1); }, { passive: false });
+    map.addEventListener("wheel", event => {
+      if (event.target.closest?.(".map-tools")) return;
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
     window.addEventListener("resize", updateTiles);
     document.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach(item => item.classList.toggle("active", item === tab));

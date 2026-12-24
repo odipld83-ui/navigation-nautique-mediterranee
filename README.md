@@ -8,6 +8,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Vitesse/cap, estimation de dérive sur les 30 dernières secondes et position simulée par toucher sur la carte.
 - Points de route créés au toucher, éditables par déplacement ou par coordonnées en degrés décimaux, degrés/minutes ou degrés/minutes/secondes.
 - La carte est en déplacement libre par défaut. Le bouton « Point » arme la création d’un point unique, puis revient automatiquement au déplacement.
+- Les boutons d’outils sur la carte sont sur une seule ligne; faites défiler cette ligne horizontalement pour voir les autres outils sur petit écran.
 - Mesure azimut/distance interactive : choisir une origine, appuyer-glisser l’extrémité avec le cap et la distance visibles, puis créer un point et activer son guidage boussole.
 - Comptes par pseudo et mot de passe, sans vérification e-mail/téléphone; la connexion reste mémorisée jusqu’à la déconnexion. Les sessions privées sont créées à la première connexion, puis retrouvées aux ouvertures suivantes.
 - Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par coordonnées GPS, cap ou longueur; les distances sont indiquées en milles nautiques et en mètres.
