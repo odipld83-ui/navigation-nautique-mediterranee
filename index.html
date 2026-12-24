@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=pan-mode-20261224">
+    <link rel="stylesheet" href="./styles.css?v=guidance-20261224-1">
     <title>Cap Méditerranée — Navigation nautique</title>
   </head>
   <body>
@@ -144,22 +144,53 @@
         <div id="route-fields" class="hidden">
           <label>Nom du rail<input id="route-name" maxlength="40" required></label>
           <div class="coordinate-fields"><label>Cap (°)<input id="route-bearing-input" type="number" min="0" max="359.9" step="0.1"></label><label>Longueur (NQ)<input id="route-length-input" type="number" min="0.01" step="0.01"></label></div>
+          <span class="eyebrow route-coordinates-heading">POINT D’ENTRÉE</span>
+          <div class="coordinate-fields"><label>Latitude<input id="route-start-lat" inputmode="decimal" required></label><label>Longitude<input id="route-start-lon" inputmode="decimal" required></label></div>
+          <span class="eyebrow route-coordinates-heading">POINT DE SORTIE</span>
+          <div class="coordinate-fields"><label>Latitude<input id="route-end-lat" inputmode="decimal" required></label><label>Longitude<input id="route-end-lon" inputmode="decimal" required></label></div>
         </div>
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
       </form>
+    </dialog>
+    <dialog id="guidance-dialog" class="guidance-dialog">
+      <div class="guidance-header">
+        <div><span class="eyebrow">GUIDAGE GPS</span><h2 id="guidance-target-name">Choisissez un point</h2></div>
+        <button type="button" class="close-button" data-close-guidance aria-label="Fermer le guidage">×</button>
+      </div>
+      <p id="guidance-state" class="guidance-status">En attente d’une destination</p>
+      <div class="guidance-compass" aria-label="Boussole vers la destination">
+        <div id="guidance-rose" class="guidance-rose">
+          <span class="cardinal north">N</span><span class="cardinal east">E</span>
+          <span class="cardinal south">S</span><span class="cardinal west">O</span>
+          <i class="compass-tick tick-1"></i><i class="compass-tick tick-2"></i>
+          <i class="compass-tick tick-3"></i><i class="compass-tick tick-4"></i>
+        </div>
+        <div id="guidance-needle" class="guidance-needle">▲</div><span class="guidance-pivot"></span>
+      </div>
+      <p id="guidance-heading" class="guidance-heading">Orientation du téléphone indisponible</p>
+      <div class="guidance-metrics">
+        <div><span>CAP À SUIVRE</span><strong id="guidance-bearing">—°</strong></div>
+        <div><span>DISTANCE</span><strong id="guidance-distance">—</strong></div>
+        <div><span>VITESSE</span><strong id="guidance-speed">—</strong></div>
+        <div><span>ÉCART DE ROUTE</span><strong id="guidance-cross-track">—</strong></div>
+      </div>
+      <p class="small muted guidance-note">Écart latéral calculé par rapport à la ligne entre votre position au départ du guidage et le point choisi.</p>
+      <button id="stop-guidance" class="button button-secondary full-width">Arrêter le guidage</button>
     </dialog>
     <dialog id="account-dialog">
       <form id="account-form">
         <div class="dialog-heading"><div><span class="eyebrow">COMPTE PERSONNEL</span><h2 id="account-title">Connexion</h2></div><button type="button" class="close-button" data-close-account aria-label="Fermer">×</button></div>
         <p class="small muted">Chaque compte ne voit que ses propres sessions. Pour transmettre des données, utilisez l’export et l’import JSON.</p>
-        <label>Adresse e-mail<input id="account-email" type="email" autocomplete="email" required></label>
-        <label>Mot de passe<input id="account-password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <label id="account-phone-label">Numéro de téléphone<input id="account-phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+33612345678" required></label>
+        <label id="account-password-label">Mot de passe<input id="account-password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <label id="account-code-label" class="hidden">Code reçu par SMS<input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
         <div id="account-message" class="account-message" role="status"></div>
         <div class="dialog-actions"><button type="button" id="account-mode-toggle" class="text-button">Créer un compte</button><span></span><button type="submit" id="account-submit" class="button button-primary">Connexion</button></div>
+        <button type="button" id="resend-code-button" class="button button-secondary full-width hidden">Renvoyer le code SMS</button>
         <button type="button" id="logout-button" class="button button-secondary full-width hidden">Se déconnecter</button>
       </form>
     </dialog>
-    <script src="./supabase-config.js?v=private-sessions-3" defer></script>
-    <script src="./app.js?v=private-sessions-3" defer></script>
+    <script src="./supabase-config.js?v=private-sessions-4" defer></script>
+    <script src="./app.js?v=guidance-20261224-1" defer></script>
   </body>
 </html>

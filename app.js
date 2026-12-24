@@ -10,13 +10,13 @@
     center: { lat: 41.4, lon: 5.2 }, zoom: 7,
     points: [], routes: [], tracks: [], activeTarget: null,
     mode: "pan", routeStart: null, simulated: null, position: null,
-    measurement: null,
+    measurement: null, guideOrigin: null,
     heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
     trackPoints: [], drag: null, pinch: null, pointers: new Map(), depthSamples: [],
     depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
     db: null, dbName: "cap-mediterranee-guest", watchId: null,
     account: null, authSession: null, sessions: [], sessionId: null,
-    authMode: "login", syncTimer: null
+    authMode: localStorage.getItem("cap-pending-phone") ? "verify" : "login", syncTimer: null
   };
   const supabaseConfig = window.SUPABASE_CONFIG || { url: "", anonKey: "" };
   const settings = {
@@ -110,11 +110,21 @@
   }
 
   function renderAccount() {
-    $("#account-button").textContent = state.account ? state.account.email : "Connexion";
+    $("#account-button").textContent = state.account ? state.account.phone || state.account.email : "Connexion";
+    if (!$("#account-phone").value && localStorage.getItem("cap-pending-phone")) {
+      $("#account-phone").value = localStorage.getItem("cap-pending-phone");
+    }
     $("#logout-button").classList.toggle("hidden", !state.account);
-    $("#account-title").textContent = state.account ? "Compte connecté" : state.authMode === "signup" ? "Créer un compte" : "Connexion";
-    $("#account-submit").textContent = state.authMode === "signup" ? "Créer mon compte" : "Connexion";
-    $("#account-mode-toggle").textContent = state.authMode === "signup" ? "J’ai déjà un compte" : "Créer un compte";
+    $("#account-phone-label").classList.toggle("hidden", !!state.account);
+    $("#account-title").textContent = state.account ? "Compte connecté" : state.authMode === "signup" ? "Créer un compte" : state.authMode === "verify" ? "Vérifier le numéro" : "Connexion";
+    $("#account-submit").textContent = state.authMode === "signup" ? "Créer mon compte" : state.authMode === "verify" ? "Vérifier le code" : "Connexion";
+    $("#account-mode-toggle").textContent = state.authMode === "signup" ? "J’ai déjà un compte" : state.authMode === "verify" ? "Retour à la connexion" : "Créer un compte";
+    $("#account-password-label").classList.toggle("hidden", !!state.account || state.authMode === "verify");
+    $("#account-password").required = !state.account && state.authMode !== "verify";
+    $("#account-code-label").classList.toggle("hidden", !!state.account || state.authMode !== "verify");
+    $("#account-submit").classList.toggle("hidden", !!state.account);
+    $("#account-mode-toggle").classList.toggle("hidden", !!state.account);
+    $("#resend-code-button").classList.toggle("hidden", !!state.account || state.authMode !== "verify");
     const select = $("#session-select");
     select.replaceChildren();
     if (!state.sessions.length) {
@@ -141,6 +151,7 @@
       expires_at: Date.now() + Number(session.expires_in || 3600) * 1000
     };
     state.account = session.user;
+    state.authMode = "login";
     localStorage.setItem("cap-auth-session", JSON.stringify(state.authSession));
   }
 
@@ -203,6 +214,7 @@
     state.tracks = [];
     state.activeTarget = null;
     state.guide = false;
+    state.guideOrigin = null;
     state.measurement = null;
     setMode("pan");
     renderAll();
@@ -241,6 +253,7 @@
     state.tracks = [];
     state.activeTarget = null;
     state.guide = false;
+    state.guideOrigin = null;
     setMode("pan");
     renderAll();
     renderAccount();
@@ -306,24 +319,57 @@
       message.textContent = "L’authentification sera disponible après la configuration du projet Supabase.";
       return;
     }
-    const email = $("#account-email").value.trim().toLowerCase();
-    const password = $("#account-password").value;
-    const endpoint = state.authMode === "signup" ? "auth/v1/signup" : "auth/v1/token?grant_type=password";
     try {
-      message.textContent = "Connexion sécurisée…";
-      const result = await supabaseRequest(endpoint, {
-        method: "POST", authenticated: false, body: { email, password }
-      });
-      if (!result?.access_token || !result.user?.id) {
-        message.textContent = "Compte créé. Vérifie ton e-mail, puis connecte-toi.";
-        state.authMode = "login";
-        renderAccount();
+      const phone = $("#account-phone").value.trim().replace(/[\s().-]/g, "");
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+        throw new Error("Saisissez le numéro au format international, par exemple +33612345678.");
+      }
+      if (state.authMode === "verify") {
+        const token = $("#account-code").value.trim();
+        if (!/^\d{6}$/.test(token)) throw new Error("Saisissez le code SMS à 6 chiffres.");
+        message.textContent = "Vérification du numéro…";
+        const result = await supabaseRequest("auth/v1/verify", {
+          method: "POST", authenticated: false, body: { phone, token, type: "sms" }
+        });
+        if (!result?.access_token || !result.user?.id) throw new Error("Vérification réussie mais session absente. Connectez-vous avec votre numéro.");
+        localStorage.removeItem("cap-pending-phone");
+        saveAuthSession(result);
+        await setupAccount(result.user);
         return;
       }
+      const password = $("#account-password").value;
+      const endpoint = state.authMode === "signup" ? "auth/v1/signup" : "auth/v1/token?grant_type=password";
+      message.textContent = state.authMode === "signup" ? "Création du compte…" : "Connexion sécurisée…";
+      const result = await supabaseRequest(endpoint, {
+        method: "POST", authenticated: false, body: { phone, password }
+      });
+      if (!result?.access_token || !result.user?.id) {
+        state.authMode = state.authMode === "signup" ? "verify" : "login";
+        if (state.authMode === "verify") localStorage.setItem("cap-pending-phone", phone);
+        renderAccount();
+        message.textContent = state.authMode === "verify"
+          ? "Un code SMS a été envoyé. Saisissez-le pour vérifier votre numéro."
+          : "Compte créé. Connectez-vous avec votre numéro et votre mot de passe.";
+        return;
+      }
+      localStorage.removeItem("cap-pending-phone");
       saveAuthSession(result);
       await setupAccount(result.user);
     } catch (error) {
       message.textContent = `Impossible de se connecter : ${error.message}`;
+    }
+  }
+
+  async function resendPhoneCode() {
+    try {
+      const phone = $("#account-phone").value.trim().replace(/[\s().-]/g, "");
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error("Vérifiez le numéro au format international.");
+      await supabaseRequest("auth/v1/resend", {
+        method: "POST", authenticated: false, body: { phone, type: "sms" }
+      });
+      $("#account-message").textContent = "Un nouveau code SMS a été envoyé.";
+    } catch (error) {
+      $("#account-message").textContent = `Impossible de renvoyer le code : ${error.message}`;
     }
   }
 
@@ -336,6 +382,7 @@
     state.sessionId = null;
     state.activeTarget = null;
     state.guide = false;
+    state.guideOrigin = null;
     renderAll();
     try {
       if (state.authSession?.access_token && configuredSupabase()) {
@@ -349,6 +396,7 @@
     state.authSession = null;
     state.sessionId = null;
     state.sessions = [];
+    state.guideOrigin = null;
     localStorage.removeItem("cap-auth-session");
     await setupLocalSessions();
     $("#account-dialog").close();
@@ -420,6 +468,12 @@
   function bearingBetween(a, b) {
     const p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
     return normalizeBearing(deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))));
+  }
+
+  function crossTrackMeters(start, end, position) {
+    const angularDistance = distanceMeters(start, position) / 6371008.8;
+    const angleDifference = rad(((bearingBetween(start, position) - bearingBetween(start, end) + 540) % 360) - 180);
+    return Math.asin(Math.sin(angularDistance) * Math.sin(angleDifference)) * 6371008.8;
   }
 
   function destination(start, bearing, meters) {
@@ -773,6 +827,12 @@
     const target = state.points.find(point => point.id === state.activeTarget);
     $("#target-empty").classList.toggle("hidden", !!target);
     $("#target-details").classList.toggle("hidden", !target);
+    $("#guide-button").textContent = state.guide ? "✓ Ouvrir le guidage" : "◎ Démarrer le guidage";
+    $("#guidance-target-name").textContent = target?.name || "Choisissez un point";
+    $("#guidance-rose").style.transform = `rotate(${-state.heading || 0}deg)`;
+    $("#guidance-heading").textContent = state.heading == null
+      ? "Orientation du téléphone indisponible · flèche nord-haut"
+      : `Cap du bateau ${state.heading.toFixed(0)}°`;
     if (target) {
       $("#target-name").textContent = target.name;
       if (position) {
@@ -782,26 +842,72 @@
         $("#guide-bearing").textContent = `${bearing.toFixed(0)}°`;
         $("#guide-distance").textContent = distanceLabel(meters);
         $("#guide-arrow").style.transform = `rotate(${bearing}deg)`;
+        $("#guidance-needle").style.transform = `rotate(${bearing - (state.heading || 0)}deg)`;
+        $("#guidance-bearing").textContent = `${bearing.toFixed(0)}°`;
+        $("#guidance-distance").textContent = distanceLabel(meters);
+        $("#guidance-speed").textContent = position.speed == null ? "—" : speedLabel(position.speed);
+        if (state.guide && !state.guideOrigin) state.guideOrigin = { lat: position.lat, lon: position.lon };
+        const error = state.guideOrigin ? crossTrackMeters(state.guideOrigin, target, position) : null;
+        $("#guidance-cross-track").textContent = error == null
+          ? state.guide ? "En attente du GPS" : "Lancez le guidage"
+          : `${distanceLabel(Math.abs(error))} ${Math.abs(error) < 1 ? "" : error > 0 ? "à droite" : "à gauche"}`.trim();
         $("#guide-state").textContent = state.guide ? "Guidage actif" : "Prêt";
+        $("#guidance-state").textContent = state.guide ? "Guidage actif" : "Destination sélectionnée";
       } else {
         $("#target-bearing").textContent = "—";
         $("#target-distance").textContent = "GPS requis";
         $("#guide-bearing").textContent = "—°";
         $("#guide-distance").textContent = "Activez le GPS";
+        $("#guidance-bearing").textContent = "—°";
+        $("#guidance-distance").textContent = "GPS requis";
+        $("#guidance-speed").textContent = "—";
+        $("#guidance-cross-track").textContent = "GPS requis";
+        $("#guidance-needle").style.transform = "rotate(0deg)";
         $("#guide-state").textContent = state.guide ? "Guidage actif · GPS requis" : "GPS requis";
+        $("#guidance-state").textContent = state.guide ? "Guidage actif · GPS requis" : "Activez le GPS pour commencer";
       }
     } else {
       $("#guide-bearing").textContent = "—°";
       $("#guide-distance").textContent = "Choisissez une destination";
       $("#guide-state").textContent = "Inactif";
+      $("#guidance-bearing").textContent = "—°";
+      $("#guidance-distance").textContent = "—";
+      $("#guidance-speed").textContent = position?.speed == null ? "—" : speedLabel(position.speed);
+      $("#guidance-cross-track").textContent = "—";
+      $("#guidance-needle").style.transform = "rotate(0deg)";
+      $("#guidance-state").textContent = "Sélectionnez un point sur la carte";
     }
     renderOverlay();
   }
 
   function selectTarget(point) {
     state.activeTarget = point.id;
+    state.guide = false;
+    state.guideOrigin = null;
+    $("#guide-button").textContent = "◎ Démarrer le guidage";
     $("#map-message").textContent = `Destination : ${point.name}`;
     renderAll();
+  }
+
+  function requestCompassPermission() {
+    state.compassMode = true;
+    $("#compass-button").classList.add("active");
+    if (window.DeviceOrientationEvent && typeof window.DeviceOrientationEvent.requestPermission === "function") {
+      window.DeviceOrientationEvent.requestPermission().then(result => {
+        if (result !== "granted") $("#guidance-heading").textContent = "Accès à la boussole refusé · flèche nord-haut";
+      }).catch(error => console.warn("Permission boussole :", error));
+    }
+  }
+
+  function showGuidance(start = false) {
+    const target = state.points.find(point => point.id === state.activeTarget);
+    if (start && target && !state.guide) {
+      state.guide = true;
+      state.guideOrigin = state.position ? { lat: state.position.lat, lon: state.position.lon } : null;
+    }
+    requestCompassPermission();
+    renderAll();
+    if (!$("#guidance-dialog").open) $("#guidance-dialog").showModal();
   }
 
   function updateMeasureReadout() {
@@ -825,10 +931,12 @@
     await saveRecord("points", point);
     state.activeTarget = point.id;
     state.guide = true;
+    state.guideOrigin = state.position ? { lat: state.position.lat, lon: state.position.lon } : null;
     state.measurement = null;
-    $("#guide-button").textContent = "✓ Guidage actif";
+    $("#guide-button").textContent = "✓ Ouvrir le guidage";
     setMode("pan");
     renderAll();
+    showGuidance(true);
   }
 
   async function createPoint(latlon) {
@@ -849,6 +957,10 @@
     $("#point-lat").required = true;
     $("#point-lon").required = true;
     $("#route-name").required = false;
+    $("#route-start-lat").required = false;
+    $("#route-start-lon").required = false;
+    $("#route-end-lat").required = false;
+    $("#route-end-lon").required = false;
     $("#point-name").value = point.name;
     $("#point-lat").value = formatCoordinate(point.lat, true);
     $("#point-lon").value = formatCoordinate(point.lon, false);
@@ -866,9 +978,23 @@
     $("#point-lat").required = false;
     $("#point-lon").required = false;
     $("#route-name").required = true;
+    $("#route-start-lat").required = true;
+    $("#route-start-lon").required = true;
+    $("#route-end-lat").required = true;
+    $("#route-end-lon").required = true;
     $("#route-name").value = route.name;
     $("#route-bearing-input").value = route.bearing.toFixed(1);
     $("#route-length-input").value = metersToNm(route.length).toFixed(2);
+    $("#route-start-lat").value = formatCoordinate(route.start.lat, true);
+    $("#route-start-lon").value = formatCoordinate(route.start.lon, false);
+    $("#route-end-lat").value = formatCoordinate(route.end.lat, true);
+    $("#route-end-lon").value = formatCoordinate(route.end.lon, false);
+    $("#route-fields").dataset.originalEndpoints = JSON.stringify({
+      startLat: $("#route-start-lat").value,
+      startLon: $("#route-start-lon").value,
+      endLat: $("#route-end-lat").value,
+      endLon: $("#route-end-lon").value
+    });
     $("#delete-item").classList.remove("hidden");
     $("#edit-dialog").dataset.kind = "route";
     $("#edit-dialog").dataset.id = route.id;
@@ -878,7 +1004,11 @@
   async function removePoint(id) {
     state.points = state.points.filter(point => point.id !== id);
     await deleteRecord("points", id);
-    if (state.activeTarget === id) state.activeTarget = null;
+    if (state.activeTarget === id) {
+      state.activeTarget = null;
+      state.guide = false;
+      state.guideOrigin = null;
+    }
     renderAll();
   }
 
@@ -1153,11 +1283,28 @@
         const route = state.routes.find(item => item.id === id);
         const bearing = normalizeBearing(Number($("#route-bearing-input").value));
         const length = Number($("#route-length-input").value) * 1852;
+        const start = { lat: parseCoordinate($("#route-start-lat").value), lon: parseCoordinate($("#route-start-lon").value) };
+        const end = { lat: parseCoordinate($("#route-end-lat").value), lon: parseCoordinate($("#route-end-lon").value) };
+        for (const point of [start, end]) {
+          if (point.lat < -90 || point.lat > 90 || point.lon < -180 || point.lon > 180) throw new Error("Latitude ou longitude du rail hors limites.");
+        }
         if (!Number.isFinite(bearing) || !Number.isFinite(length) || length <= 0) throw new Error("Cap ou longueur invalide.");
         route.name = $("#route-name").value.trim();
-        route.bearing = bearing;
-        route.length = length;
-        route.end = destination(route.start, bearing, length);
+        const original = JSON.parse($("#route-fields").dataset.originalEndpoints);
+        const endpointsChanged = [
+          ["route-start-lat", original.startLat], ["route-start-lon", original.startLon],
+          ["route-end-lat", original.endLat], ["route-end-lon", original.endLon]
+        ].some(([id, value]) => document.getElementById(id).value.trim() !== value);
+        if (endpointsChanged) {
+          route.start = start;
+          route.end = end;
+          route.bearing = bearingBetween(start, end);
+          route.length = distanceMeters(start, end);
+        } else {
+          route.bearing = bearing;
+          route.length = length;
+          route.end = destination(route.start, bearing, length);
+        }
         await saveRecord("routes", route);
       }
       dialog.close();
@@ -1240,22 +1387,19 @@
     $("#depth-button").addEventListener("click", () => setMode("depth"));
     $("#simulate-button").addEventListener("click", () => setMode("simulate"));
     $("#new-route-button").addEventListener("click", () => setMode("route"));
-    $("#clear-target").addEventListener("click", () => { state.activeTarget = null; state.guide = false; renderAll(); });
+    $("#clear-target").addEventListener("click", () => { state.activeTarget = null; state.guide = false; state.guideOrigin = null; renderAll(); });
     $("#guide-button").addEventListener("click", () => {
-      state.guide = !state.guide;
-      $("#guide-button").textContent = state.guide ? "✓ Guidage actif" : "◎ Rejoindre ce point";
-      $("#guide-state").textContent = state.guide ? "Guidage actif" : "Prêt";
+      showGuidance(true);
     });
-    $("#compass-button").addEventListener("click", () => {
-      state.compassMode = !state.compassMode;
-      $("#compass-button").classList.toggle("active", state.compassMode);
-      $("#map-message").textContent = state.compassMode ? "Boussole activée · autorisez l’orientation du téléphone" : "Boussole désactivée";
-      if (state.compassMode && window.DeviceOrientationEvent && typeof window.DeviceOrientationEvent.requestPermission === "function") {
-        window.DeviceOrientationEvent.requestPermission().then(result => {
-          if (result !== "granted") $("#map-message").textContent = "Accès à la boussole refusé";
-        }).catch(error => console.warn("Permission boussole :", error));
-      }
+    $("#compass-button").addEventListener("click", () => showGuidance(false));
+    $("#stop-guidance").addEventListener("click", () => {
+      state.guide = false;
+      state.guideOrigin = null;
+      $("#guide-button").textContent = "◎ Démarrer le guidage";
+      $("#guidance-dialog").close();
+      renderAll();
     });
+    document.querySelectorAll("[data-close-guidance]").forEach(button => button.addEventListener("click", () => $("#guidance-dialog").close()));
     $("#track-toggle").addEventListener("click", () => {
       state.tracking = !state.tracking;
       $("#track-toggle").textContent = state.tracking ? "■ Arrêter" : "● Démarrer";
@@ -1267,7 +1411,7 @@
     $("#create-measure-point").addEventListener("click", createMeasuredPoint);
     $("#account-button").addEventListener("click", () => {
       $("#account-message").textContent = state.account
-        ? `Connecté en tant que ${state.account.email}. Les sessions sont privées à ce compte.`
+        ? `Connecté en tant que ${state.account.phone || state.account.email}. Les sessions sont privées à ce compte.`
         : configuredSupabase() ? "" : "Le compte en ligne attend la configuration du projet Supabase.";
       $("#account-dialog").showModal();
     });
@@ -1277,6 +1421,7 @@
       renderAccount();
     });
     $("#account-form").addEventListener("submit", submitAccountForm);
+    $("#resend-code-button").addEventListener("click", resendPhoneCode);
     document.querySelectorAll("[data-close-account]").forEach(button => button.addEventListener("click", () => $("#account-dialog").close()));
     $("#logout-button").addEventListener("click", logout);
     $("#new-session-button").addEventListener("click", () => createSession().catch(error => {

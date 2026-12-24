@@ -3,3 +3,26 @@
 .measure-readout{position:absolute;z-index:1;top:68px;right:16px;display:flex;align-items:center;gap:16px;padding:11px 12px;border:1px solid #c1d4ca;border-radius:10px;background:#f8fff1f2;color:#173941;box-shadow:0 2px 10px #17344025}.measure-readout>div span{display:block;font:9px 'DM Mono',monospace;letter-spacing:.8px;color:#537078}.measure-readout>div strong{display:block;margin-top:4px;font:600 14px 'DM Mono',monospace}.measure-readout .button{white-space:nowrap}.session-controls{display:grid;gap:7px;margin:0 0 12px}.session-controls select,.account-message+label input{padding:9px;border:1px solid #2b4b55;border-radius:7px;background:#0a202a;color:var(--text);font:12px Manrope,system-ui,sans-serif}.session-controls .button{margin-top:0}.account-message{min-height:18px;margin:4px 0;color:var(--aqua);font-size:11px}.account-message+label{margin-top:10px}
 @media(max-width:850px){.workspace{height:auto;min-height:calc(100dvh - 60px);grid-template-columns:1fr}.topbar{height:60px;padding:0 13px}.status-pill{font-size:0}.status-pill i{width:9px;height:9px}.brand strong{font-size:10px}.workspace{height:auto}.map-shell{height:60dvh;min-height:410px}.bottom-readout{height:67px;gap:12px;padding:0 11px;justify-content:space-between}.bottom-readout>div{min-width:0;max-width:31%}.readout-label{font-size:8px;letter-spacing:.6px}.bottom-readout strong{font-size:10px}.compass-button{padding:8px;font-size:10px}.side-panel{border-left:0;border-top:1px solid #173943;overflow:visible}.tabs{top:0;padding:0 14px;gap:22px}.panel{padding:16px 14px}.map-tools{top:auto;bottom:52px;right:10px;max-width:calc(100% - 58px);flex-wrap:wrap;justify-content:flex-end}.map-controls{top:10px;left:10px}.attribution{font-size:8px}.map-message{bottom:16px;font-size:10px}.map-key{bottom:49px;left:10px;font-size:9px}}@media(max-width:420px){.button{padding:9px 10px}.top-actions{gap:6px}.bottom-readout{gap:7px}.compass-button span{margin:0}.compass-button{font-size:0}.compass-button span{font-size:18px}.map-tools .tool-button{font-size:10px;padding:9px}}
 @media(max-width:600px){.measure-readout{top:64px;left:58px;right:10px;gap:8px;padding:8px}.measure-readout>div strong{font-size:12px}.measure-readout .button{font-size:9px;padding:8px}.map-tools{bottom:78px}}
+.route-coordinates-heading{margin:13px 0 8px}
+.guidance-dialog{width:min(540px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.guidance-header{display:flex;justify-content:space-between;align-items:flex-start}
+.guidance-header h2{margin:5px 0 0;font-size:20px}
+.guidance-status,.guidance-heading{text-align:center;color:var(--muted);font-size:11px}
+.guidance-compass{position:relative;width:min(70vw,310px);aspect-ratio:1;margin:18px auto;border:1px solid #37616a;border-radius:50%;background:radial-gradient(circle,#123441 0 54%,#0b2530 55%);box-shadow:0 0 0 7px #12344155,inset 0 0 28px #0005}
+.guidance-rose{position:absolute;inset:0;border-radius:50%;transition:transform .15s linear}
+.guidance-rose:before{content:"";position:absolute;inset:12%;border:1px solid #31545d;border-radius:50%}
+.cardinal{position:absolute;color:#9bb3b8;font:11px 'DM Mono',monospace}
+.cardinal.north{top:7%;left:50%;transform:translateX(-50%);color:var(--aqua)}
+.cardinal.east{right:8%;top:50%;transform:translateY(-50%)}
+.cardinal.south{bottom:7%;left:50%;transform:translateX(-50%)}
+.cardinal.west{left:8%;top:50%;transform:translateY(-50%)}
+.compass-tick{position:absolute;left:50%;top:9%;width:1px;height:8%;background:#4e747b;transform-origin:50% 512%}
+.tick-1{transform:rotate(45deg)}.tick-2{transform:rotate(135deg)}.tick-3{transform:rotate(225deg)}.tick-4{transform:rotate(315deg)}
+.guidance-needle{position:absolute;left:calc(50% - 15px);top:17%;height:34%;width:30px;transform-origin:50% 100%;color:var(--aqua);font-size:31px;text-align:center;text-shadow:0 0 14px #63dfc477;transition:transform .15s linear}
+.guidance-pivot{position:absolute;left:calc(50% - 6px);top:calc(50% - 6px);width:12px;height:12px;border:2px solid #d8f7ee;border-radius:50%;background:#0d2834}
+.guidance-metrics{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.guidance-metrics>div{padding:12px;border:1px solid var(--line);border-radius:9px;background:#0a202a}
+.guidance-metrics span{display:block;color:var(--muted);font:9px 'DM Mono',monospace;letter-spacing:.6px}
+.guidance-metrics strong{display:block;margin-top:6px;font:500 18px 'DM Mono',monospace}
+.guidance-note{margin:12px 0}
+@media(max-width:420px){.guidance-compass{width:min(66vw,260px)}.guidance-metrics strong{font-size:15px}}
