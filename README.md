@@ -7,6 +7,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Positionnement haute et basse précision; le téléphone peut utiliser GPS, Wi-Fi ou réseau cellulaire selon disponibilité, et l’application retient la mesure la plus précise.
 - Vitesse/cap, estimation de dérive sur les 30 dernières secondes et position simulée par toucher sur la carte.
 - Points de route créés au toucher, éditables par déplacement ou par coordonnées en degrés décimaux, degrés/minutes ou degrés/minutes/secondes.
+- Bouton rouge « Marquer » pour demander une position réelle et l’enregistrer comme point nommé avec la date et l’heure de l’appui, avec indication de la précision estimée. Le bouton n’utilise pas la position simulée. La géolocalisation peut utiliser différentes sources selon l’appareil; le GPS et sa précision ne sont pas garantis.
 - La carte est en déplacement libre par défaut. Le bouton « Point » arme la création d’un point unique, puis revient automatiquement au déplacement.
 - Les boutons d’outils sur la carte sont sur une seule ligne; faites défiler cette ligne horizontalement pour voir les autres outils sur petit écran.
 - Mesure azimut/distance interactive : choisir une origine, appuyer-glisser l’extrémité avec le cap et la distance visibles, puis créer un point et activer son guidage boussole.

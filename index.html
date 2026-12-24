@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=zones-1">
+    <link rel="stylesheet" href="./styles.css?v=marquer-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -35,6 +35,8 @@
             <button id="center-button" aria-label="Centrer la carte">⌖</button>
             <button id="side-panel-toggle" class="side-panel-toggle" type="button" aria-controls="side-panel" aria-expanded="true">Agrandir carte</button>
           </div>
+          <button id="quick-point-button" class="quick-point-button" type="button" aria-label="Enregistrer ma position actuelle comme point" title="Enregistrer ma position actuelle">● Marquer</button>
+          <div id="quick-point-feedback" class="quick-point-feedback" hidden><span id="quick-point-status" role="status" aria-live="polite"></span><button id="quick-point-dismiss" type="button" aria-label="Fermer le message">×</button></div>
           <div class="map-tools" role="region" aria-label="Outils de la carte, défilement horizontal" tabindex="0">
             <button id="pan-button" class="tool-button active" title="Mode déplacement de la carte">↖ Déplacer</button>
             <button id="add-point-button" class="tool-button" title="Activez ce mode pour créer un point sur la carte">＋ Point</button>
@@ -185,6 +187,11 @@
               <p>Choisissez « Simuler », puis touchez la carte : une position fictive remplace le suivi réel. Pour revenir à la position réelle, touchez « Ma position » et autorisez le GPS si nécessaire.</p>
             </details>
             <details>
+              <summary>Enregistrer rapidement ma position</summary>
+              <p>Appuyez sur le bouton rouge « Marquer » sur la carte et autorisez la localisation si demandé. Une nouvelle position est demandée au téléphone, puis enregistrée comme point avec la date et l’heure de l’appui. Un message confirme l’enregistrement et indique la précision estimée, si elle est disponible. La localisation peut prendre quelques secondes.</p>
+              <p>Le point est visible et modifiable dans « Mes données ». Sans position réelle disponible ou si l’accès est refusé, aucun point n’est créé. Ce bouton ne reprend pas une position simulée et ne garantit pas que le téléphone utilise son GPS plutôt qu’une autre source de localisation.</p>
+            </details>
+            <details>
               <summary>Créer et modifier un point</summary>
               <p>Choisissez « Point », puis touchez la carte. Nommez le point, modifiez si besoin sa latitude et sa longitude, puis enregistrez. Le mode « Déplacer » revient automatiquement après la création.</p>
               <p>Pour déplacer un point, appuyez dessus et faites-le glisser. Dans « Mes données », « Éditer » permet de modifier le nom ou les coordonnées ; × le supprime. « Masquer / Afficher » le retire ou le remet sur la carte sans le supprimer. Un guidage déjà actif continue si son point est masqué.</p>
@@ -323,6 +330,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=zones-1" defer></script>
+    <script src="./app.js?v=marquer-1" defer></script>
   </body>
 </html>

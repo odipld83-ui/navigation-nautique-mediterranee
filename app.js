@@ -1117,6 +1117,73 @@
     editPoint(point);
   }
 
+  async function markCurrentPosition() {
+    const button = $("#quick-point-button");
+    const status = $("#quick-point-status");
+    const feedback = $("#quick-point-feedback");
+    const pressedAt = Date.now();
+    const database = state.db;
+    const sessionId = state.sessionId;
+    let saved = false;
+    button.disabled = true;
+    button.textContent = "Recherche…";
+    feedback.hidden = false;
+    status.textContent = "Recherche d’une nouvelle position…";
+    try {
+      if (!database || !sessionId) throw new Error("Stockage de la session indisponible : aucun point enregistré.");
+      if (!navigator.geolocation) throw new Error("Localisation indisponible sur cet appareil : aucun point enregistré.");
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, error => {
+          reject(new Error(error.code === 1
+            ? "Accès à la localisation refusé : aucun point enregistré."
+            : "Position indisponible ou délai dépassé : aucun point enregistré."));
+        }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+      });
+      const { latitude, longitude, accuracy } = position.coords;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+        throw new Error("Position reçue invalide : aucun point enregistré.");
+      }
+      if (!Number.isFinite(position.timestamp) || Date.now() - position.timestamp > 30000) {
+        throw new Error("Position reçue trop ancienne : aucun point enregistré. Réessayez.");
+      }
+      if (state.db !== database || state.sessionId !== sessionId) {
+        throw new Error("La session a changé : aucun point enregistré. Réessayez.");
+      }
+      const point = {
+        id: uid(), name: `Position ${new Date(pressedAt).toLocaleString("fr-FR")}`,
+        lat: latitude, lon: longitude
+      };
+      await new Promise((resolve, reject) => {
+        const transaction = database.transaction("points", "readwrite");
+        transaction.objectStore("points").put(point);
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error || new Error("Erreur de stockage."));
+        transaction.onabort = () => reject(transaction.error || new Error("Enregistrement annulé."));
+      });
+      saved = true;
+      if (state.db !== database || state.sessionId !== sessionId) {
+        status.textContent = "Point enregistré dans la session précédente sur cet appareil.";
+      } else {
+        state.points.push(point);
+        scheduleCloudSync();
+        renderAll();
+        const precision = Number.isFinite(accuracy) && accuracy >= 0
+          ? `Précision estimée : ±${Math.ceil(accuracy)} m.`
+          : "Précision inconnue.";
+        status.textContent = `Point enregistré : ${point.name}. ${precision}`;
+      }
+    } catch (error) {
+      status.textContent = saved
+        ? "Point enregistré, mais son affichage a échoué. Rechargez la page."
+        : error?.message?.includes("aucun point enregistré")
+          ? error.message
+          : `Aucun point enregistré : ${error?.message || "erreur inconnue."}`;
+    } finally {
+      button.disabled = false;
+      button.textContent = "● Marquer";
+    }
+  }
+
   function editPoint(point) {
     $("#dialog-title").textContent = "Modifier le point";
     $("#point-fields").classList.remove("hidden");
@@ -1777,6 +1844,8 @@
       updateTiles();
     });
     $("#gps-button").addEventListener("click", enableGps);
+    $("#quick-point-button").addEventListener("click", markCurrentPosition);
+    $("#quick-point-dismiss").addEventListener("click", () => { $("#quick-point-feedback").hidden = true; });
     $("#zoom-in").addEventListener("click", () => zoomBy(1));
     $("#zoom-out").addEventListener("click", () => zoomBy(-1));
     $("#center-button").addEventListener("click", () => {
