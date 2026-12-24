@@ -13,6 +13,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Comptes par pseudo et mot de passe, sans vérification e-mail/téléphone; la connexion reste mémorisée jusqu’à la déconnexion. Les sessions privées sont créées à la première connexion, puis retrouvées aux ouvertures suivantes.
 - Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par coordonnées GPS, cap ou longueur; les distances sont indiquées en milles nautiques et en mètres.
 - Chaque point (dans « Mes données ») et chaque rail (dans « Navigation ») peut être masqué ou affiché sur la carte sans être supprimé. Ce choix est enregistré avec la session et exporté; masquer un point n'arrête pas son guidage.
+- Catalogue local de 746 épaves autour de la Méditerranée : dans « Mes données », recherchez un nom ou zoomez au niveau 9 pour afficher les points violets; touchez-en un pour voir sa source, le situer ou l’ajouter à vos points. Les points ajoutés restent modifiables et exportables comme les autres.
 - Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance dans les deux unités, vitesse GPS et écart latéral à la route.
 - Barre d’informations inférieure repliable pour agrandir la carte à l’écran.
 - Bouton « Agrandir carte » pour masquer le panneau Navigation / Mes données / Réglages, puis « Afficher panneau » pour le retrouver.
@@ -26,6 +27,12 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 Les fonds sont chargés en ligne à la demande : OpenStreetMap (contexte), OpenSeaMap (aides à la navigation) et [EMODnet](https://github.com/EMODnet/Web-Service-Documentation) (relief et contours). À partir du zoom 5, l’application interroge des cellules du modèle et affiche des estimations en mètres sous le niveau LAT, pas des sondes ponctuelles ni la profondeur actuelle. Leur résolution est d’environ 125 m et elles ne tiennent pas compte de la marée, des obstacles ni du tirant d’eau. L’absence de valeur ne signifie pas que l’eau est profonde. La couverture et la disponibilité dépendent du fournisseur. Les tuiles ne sont pas pré-téléchargées et leur disponibilité hors ligne n’est pas garantie. Les cartes marines officielles et les instruments homologués restent indispensables à la navigation.
 
 Les données utilisateur sont enregistrées dans la base IndexedDB du navigateur sur l’appareil. Après une première ouverture en ligne et l’installation complète du cache, l’application et ses données locales peuvent être rouvertes sans connexion; le GPS dépend du téléphone, de son autorisation et de la réception des satellites. Les cartes et profondeurs ne sont pas garanties hors ligne. Exportez régulièrement un fichier JSON pour en conserver une copie. L’application nécessite HTTPS pour le GPS, l’installation PWA et le service worker.
+
+## Catalogue d’épaves
+
+L’extrait [`wrecks-mediterranean.json`](wrecks-mediterranean.json) provient de la [version ouverte du catalogue Submersion du 13 décembre 2026](https://github.com/submersion-app/site-catalogue/releases/tag/2026.12.13.2), sous [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Il contient des données © contributeurs OpenStreetMap, des informations du secteur public du UK Hydrographic Office sous Open Government Licence v3.0, et des données Wikidata. Les mentions et sources sont conservées dans le fichier, ainsi que le lien d’origine de chaque entrée.
+
+La sélection géographique est approximative et peut inclure des sites voisins; elle n’est ni exhaustive ni nécessairement à jour. Plusieurs entrées peuvent désigner une même épave, un lieu de naufrage ou un mouillage plutôt que l’épave elle-même. La profondeur manque souvent, notamment pour les grandes profondeurs. Les coordonnées ne sont pas certifiées et ne doivent pas être utilisées pour naviguer ni plonger sans vérification indépendante; respectez les réglementations locales et la protection des sites.
 
 ## Activer les comptes privés
 

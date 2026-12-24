@@ -17,7 +17,7 @@
     db: null, dbName: "cap-mediterranee-guest", watchId: null, networkWatchId: null,
     locationCandidates: { gps: null, network: null }, locationErrors: { gps: null, network: null },
     account: null, authSession: null, sessions: [], sessionId: null,
-    authMode: "login", syncTimer: null
+    authMode: "login", syncTimer: null, wrecks: [], selectedWreck: null
   };
   localStorage.removeItem("cap-pending-phone");
   const supabaseConfig = window.SUPABASE_CONFIG || { url: "", anonKey: "" };
@@ -25,7 +25,8 @@
     format: localStorage.getItem("coordinate-format") || "decimal",
     unit: localStorage.getItem("distance-unit") || "nm",
     depth: true,
-    seamarks: localStorage.getItem("seamark-toggle") !== "false"
+    seamarks: localStorage.getItem("seamark-toggle") !== "false",
+    wrecks: localStorage.getItem("wreck-toggle") !== "false"
   };
 
   function openDatabase(name = state.dbName) {
@@ -723,6 +724,20 @@
       label.textContent = `${route.name} · ${route.bearing.toFixed(0)}° · ${dualDistanceLabel(route.length)}`;
       svg.appendChild(label);
     }
+    if (settings.wrecks && state.zoom >= 9) {
+      const saved = new Set(state.points.map(point => point.id));
+      for (const wreck of state.wrecks) {
+        if (saved.has(`wreck:${wreck.id}`)) continue;
+        const pos = screenPosition(wreck);
+        if (pos.x < -10 || pos.y < -10 || pos.x > rect.width + 10 || pos.y > rect.height + 10) continue;
+        const marker = svgElement("g", { class: "interactive wreck-marker", "data-type": "wreck", "data-id": wreck.id, transform: `translate(${pos.x} ${pos.y})` });
+        marker.appendChild(svgElement("circle", { r: "8", fill: "#943ca1", stroke: "#fff", "stroke-width": "2" }));
+        const title = svgElement("title");
+        title.textContent = wreck.name;
+        marker.appendChild(title);
+        svg.appendChild(marker);
+      }
+    }
     for (const point of state.points) {
       if (point.hidden) continue;
       const pos = screenPosition(point);
@@ -753,6 +768,81 @@
     updateTiles();
     renderLists();
     updateNavigation();
+  }
+
+  function safeLink(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" ? url.href : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function showWreck(wreck) {
+    state.selectedWreck = wreck;
+    $("#wreck-title").textContent = wreck.name;
+    $("#wreck-coordinates").textContent = `${formatCoordinate(wreck.lat, true)} · ${formatCoordinate(wreck.lon, false)}`;
+    $("#wreck-depth").textContent = Number.isFinite(wreck.max_depth_m)
+      ? `Profondeur indiquée par la source : ${wreck.max_depth_m} m · à vérifier`
+      : "Profondeur non indiquée dans ce catalogue.";
+    const url = safeLink(wreck.website) || safeLink(wreck.source_ref);
+    const source = $("#wreck-source");
+    source.classList.toggle("hidden", !url);
+    if (url) source.href = url;
+    const saved = state.points.some(point => point.id === `wreck:${wreck.id}`);
+    $("#save-wreck").disabled = saved || !state.db;
+    $("#save-wreck").textContent = saved ? "Déjà dans mes points" : "Ajouter à mes points";
+    if (!$("#wreck-dialog").open) $("#wreck-dialog").showModal();
+  }
+
+  function renderWreckList() {
+    const list = $("#wreck-list");
+    list.replaceChildren();
+    const query = $("#wreck-search").value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const matches = state.wrecks.filter(wreck => wreck.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(query));
+    for (const wreck of matches.slice(0, 30)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = wreck.name;
+      button.addEventListener("click", () => showWreck(wreck));
+      list.appendChild(button);
+    }
+    if (state.wrecks.length) $("#wreck-status").textContent = matches.length > 30
+      ? `${matches.length} résultats · affinez la recherche pour voir les autres.`
+      : `${matches.length} résultat(s) · touchez un nom pour le situer ou l’ajouter.`;
+  }
+
+  async function loadWrecks() {
+    const response = await fetch("./wrecks-mediterranean.json");
+    if (!response.ok) throw new Error(`Erreur ${response.status}`);
+    const data = await response.json();
+    if (!Array.isArray(data.sites)) throw new Error("Catalogue non reconnu.");
+    state.wrecks = data.sites;
+    $("#wreck-count").textContent = String(state.wrecks.length);
+    renderWreckList();
+    renderOverlay();
+  }
+
+  async function saveWreck() {
+    const wreck = state.selectedWreck;
+    if (!wreck || !state.db) return;
+    const id = `wreck:${wreck.id}`;
+    if (state.points.some(point => point.id === id)) return;
+    const button = $("#save-wreck");
+    button.disabled = true;
+    try {
+      const point = { id, name: wreck.name, lat: wreck.lat, lon: wreck.lon,
+        sourceUrl: safeLink(wreck.website) || safeLink(wreck.source_ref),
+        sourceName: wreck.source, wreckDepth: wreck.max_depth_m };
+      await saveRecord("points", point);
+      state.points.push(point);
+      $("#wreck-dialog").close();
+      renderAll();
+    } catch (error) {
+      button.disabled = false;
+      alert(`Impossible d’ajouter ce point : ${error.message}`);
+    }
   }
 
   async function toggleVisibility(store, item, button) {
@@ -971,6 +1061,9 @@
     $("#point-name").value = point.name;
     $("#point-lat").value = formatCoordinate(point.lat, true);
     $("#point-lon").value = formatCoordinate(point.lon, false);
+    const source = $("#point-source"), url = safeLink(point.sourceUrl);
+    source.classList.toggle("hidden", !url);
+    if (url) source.href = url;
     $("#delete-item").classList.remove("hidden");
     $("#edit-dialog").dataset.kind = "point";
     $("#edit-dialog").dataset.id = point.id;
@@ -1186,6 +1279,11 @@
         if (route) await saveRecord("routes", route);
       }
       renderAll();
+      return;
+    }
+    if (drag.type === "wreck") {
+      const wreck = state.wrecks.find(item => item.id === drag.id);
+      if (wreck) showWreck(wreck);
       return;
     }
     if (drag.type) return;
@@ -1474,6 +1572,24 @@
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
     $("#seamark-toggle").checked = settings.seamarks;
+    $("#wreck-toggle").checked = settings.wrecks;
+    $("#wreck-toggle").addEventListener("change", event => {
+      settings.wrecks = event.target.checked;
+      localStorage.setItem("wreck-toggle", String(settings.wrecks));
+      renderOverlay();
+    });
+    $("#wreck-search").addEventListener("input", renderWreckList);
+    $("#close-wreck").addEventListener("click", () => $("#wreck-dialog").close());
+    $("#save-wreck").addEventListener("click", saveWreck);
+    $("#locate-wreck").addEventListener("click", () => {
+      const wreck = state.selectedWreck;
+      if (!wreck) return;
+      state.center = { lat: wreck.lat, lon: wreck.lon };
+      state.zoom = Math.max(state.zoom, 12);
+      $("#wreck-dialog").close();
+      if (window.matchMedia("(max-width: 850px)").matches) setPanelExpanded(false);
+      updateTiles();
+    });
     $("#gps-button").addEventListener("click", enableGps);
     $("#zoom-in").addEventListener("click", () => zoomBy(1));
     $("#zoom-out").addEventListener("click", () => zoomBy(-1));
@@ -1604,6 +1720,11 @@
     }
     initCompass();
     renderAccount();
+    loadWrecks().catch(error => {
+      console.error("Catalogue des épaves indisponible :", error);
+      $("#wreck-count").textContent = "Indisponible";
+      $("#wreck-status").textContent = "Catalogue indisponible. Rechargez l’application en ligne.";
+    });
     initializeSessions().catch(error => {
       console.error("Base locale indisponible :", error);
       $("#map-message").textContent = "Stockage local indisponible dans ce navigateur";

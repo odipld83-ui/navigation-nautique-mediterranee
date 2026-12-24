@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=dsc-nav-1">
+    <link rel="stylesheet" href="./styles.css?v=wrecks-1">
     <title>DSC nav — Navigation nautique</title>
   </head>
   <body>
@@ -110,6 +110,15 @@
             <label class="button button-secondary full-width import-label">Importer des données (.json)<input id="import-input" type="file" accept="application/json"></label>
           </article>
           <article class="card">
+            <div class="card-top"><span class="eyebrow">CATALOGUE DES ÉPAVES</span><span id="wreck-count" class="count">Chargement…</span></div>
+            <p class="small muted">Catalogue partiel : positions parfois approximatives, points de mouillage ou lieux de naufrage. Vérifiez la source et les cartes officielles.</p>
+            <p class="small muted">Données : <a class="wreck-source" href="https://github.com/submersion-app/site-catalogue/releases/tag/2026.12.13.2" target="_blank" rel="noopener noreferrer">Submersion</a>, © contributeurs OpenStreetMap, UK Hydrographic Office et Wikidata · ODbL 1.0.</p>
+            <label class="wreck-search">Rechercher une épave<input id="wreck-search" type="search" placeholder="Nom de l’épave"></label>
+            <label class="check-row wreck-toggle"><input id="wreck-toggle" type="checkbox" checked> Afficher les épaves sur la carte dès le zoom 9</label>
+            <div id="wreck-list" class="wreck-list"></div>
+            <p id="wreck-status" class="small muted" role="status"></p>
+          </article>
+          <article class="card">
             <div class="card-top"><span class="eyebrow">TRACÉ GPS</span><span id="track-state" class="muted">Arrêté</span></div>
             <p class="muted small">Enregistrez votre trace pendant la navigation. Elle reste sur cet appareil.</p>
             <div class="button-row"><button id="track-toggle" class="button button-primary">● Démarrer</button><button id="save-track-button" class="button button-secondary" disabled>Enregistrer</button></div>
@@ -143,8 +152,9 @@
       <form method="dialog" id="edit-form">
         <div class="dialog-heading"><div><span class="eyebrow">ÉDITION</span><h2 id="dialog-title">Modifier le point</h2></div><button class="close-button" value="cancel" aria-label="Fermer">×</button></div>
         <div id="point-fields">
-          <label>Nom<input id="point-name" maxlength="40" required></label>
+          <label>Nom<input id="point-name" maxlength="100" required></label>
           <div class="coordinate-fields"><label>Latitude<input id="point-lat" inputmode="decimal" required></label><label>Longitude<input id="point-lon" inputmode="decimal" required></label></div>
+          <a id="point-source" class="wreck-source hidden" target="_blank" rel="noopener noreferrer">Consulter la source de l’épave ↗</a>
         </div>
         <div id="route-fields" class="hidden">
           <label>Nom du rail<input id="route-name" maxlength="40" required></label>
@@ -156,6 +166,15 @@
         </div>
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
       </form>
+    </dialog>
+    <dialog id="wreck-dialog">
+      <div class="dialog-heading"><div><span class="eyebrow">ÉPAVE · POSITION À VÉRIFIER</span><h2 id="wreck-title"></h2></div><button type="button" class="close-button" id="close-wreck" aria-label="Fermer">×</button></div>
+      <p id="wreck-coordinates" class="small"></p>
+      <p id="wreck-depth" class="small muted"></p>
+      <p class="small muted">Position publiée parfois approximative ou correspondant à un mouillage. Ne pas utiliser pour naviguer ni plonger sans vérification.</p>
+      <a id="wreck-source" class="wreck-source" target="_blank" rel="noopener noreferrer">Consulter la source ↗</a>
+      <button id="locate-wreck" class="button button-secondary full-width">Situer sur la carte</button>
+      <button id="save-wreck" class="button button-primary full-width">Ajouter à mes points</button>
     </dialog>
     <dialog id="guidance-dialog" class="guidance-dialog">
       <div class="guidance-header">
@@ -194,6 +213,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=offline-20261224-1" defer></script>
+    <script src="./app.js?v=wrecks-1" defer></script>
   </body>
 </html>

@@ -52,3 +52,10 @@
 .map-tools .tool-button{flex:0 0 auto;white-space:nowrap;touch-action:pan-x}
 @media(max-width:850px){.map-tools{left:10px;right:10px;max-width:none}}
 @media(max-width:850px){.workspace.panel-expanded .map-tools{left:110px}}
+.wreck-search{display:block;color:#b7c9ca;font-size:11px}
+.wreck-search input{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #2b4b55;border-radius:7px;background:#0a202a;color:var(--text);font:12px Manrope,system-ui,sans-serif}
+.wreck-toggle{display:flex;align-items:center;gap:9px;margin:12px 0;color:#c4d3d3;font-size:11px}
+.wreck-toggle input{accent-color:var(--aqua)}
+.wreck-list{max-height:230px;overflow:auto}
+.wreck-list button{display:block;width:100%;padding:10px 0;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);font:600 11px Manrope,system-ui,sans-serif;cursor:pointer}
+.wreck-source{display:inline-block;margin:4px 0 10px;color:var(--aqua);font-size:12px}
