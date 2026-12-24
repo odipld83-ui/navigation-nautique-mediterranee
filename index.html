@@ -189,12 +189,12 @@
             </details>
             <details>
               <summary>Position simulée</summary>
-              <p>Choisissez « Simuler », puis touchez la carte : une position fictive remplace le suivi réel. Pour revenir à la position réelle, touchez « Ma position » et autorisez le GPS si nécessaire.</p>
+              <p>Dans les outils de la carte, faites défiler jusqu’à « Simuler », puis touchez l’emplacement voulu : une position fictive remplace le suivi réel. Répétez l’opération pour la déplacer. Pour revenir à la position réelle, touchez « Ma position » et autorisez le GPS si nécessaire.</p>
             </details>
             <details>
               <summary>Enregistrer rapidement ma position</summary>
               <p>Appuyez sur le bouton rouge « Marquer » sur la carte. Si une position simulée est active, elle est enregistrée immédiatement comme « Position simulée » avec la date et l’heure. Sinon, autorisez la localisation si demandé : une nouvelle position est demandée au téléphone et la précision estimée est indiquée si elle est disponible.</p>
-              <p>Le point est visible et modifiable dans « Mes données ». En dehors de la simulation, si la position est indisponible ou l’accès refusé, aucun point n’est créé. Le téléphone peut utiliser une autre source de localisation que le GPS.</p>
+              <p>Le point est visible et modifiable dans « Mes données », y compris hors connexion. En dehors de la simulation, si la position est indisponible ou l’accès refusé, aucun point n’est créé. Le téléphone peut utiliser une autre source de localisation que le GPS.</p>
             </details>
             <details>
               <summary>Créer et modifier un point</summary>
@@ -214,7 +214,7 @@
             <details>
               <summary>Créer et modifier un rail</summary>
               <p>Choisissez « Rail », puis touchez le départ et l’arrivée. Nommez le rail et enregistrez. Dans « Navigation », « Éditer » permet de modifier son cap, sa longueur en milles nautiques ou les coordonnées de ses deux extrémités. Si vous modifiez les coordonnées, elles déterminent le cap et la longueur.</p>
-              <p>Pour partir d’un point enregistré, dans « Mes données », touchez « Éditer » sur ce point puis « Créer un rail depuis ce point ». Saisissez le cap vrai et la longueur en milles nautiques ou en mètres. L’origine reprend les coordonnées enregistrées du point ; le rail reste indépendant si le point est déplacé ensuite.</p>
+              <p>Pour partir d’un point enregistré, dans « Mes données », touchez « Éditer » sur ce point puis « Créer un rail depuis ce point ». Donnez un nom au rail, saisissez le cap vrai et la longueur, choisissez les milles nautiques (NQ) ou les mètres, puis touchez « Créer le rail ». L’origine reprend les coordonnées enregistrées du point ; le rail reste indépendant si le point est déplacé ensuite.</p>
               <p>Sur la carte, faites glisser un cercle à une extrémité pour déplacer celle-ci. « Masquer / Afficher » dans la liste des rails le cache sans le supprimer ; la fenêtre d’édition propose aussi « Supprimer ».</p>
             </details>
             <details>
@@ -224,8 +224,9 @@
             </details>
             <details>
               <summary>Positions AIS des bateaux</summary>
-              <p>Touchez « AIS » dans les outils de la carte pour afficher les positions fournies par Open Waters, puis touchez un triangle bleu pour voir le nom du bateau lorsqu’il est disponible, son MMSI et l’heure du signalement. Le nom peut arriver plus tard ou rester indisponible. L’activation transmet la zone affichée à Open Waters. Touchez de nouveau « AIS » pour arrêter. Un zoom plus rapproché peut être nécessaire.</p>
-              <p>Cette fonction expérimentale nécessite Internet. Le triangle n’indique pas le cap du bateau. La couverture des récepteurs bénévoles est partielle ; des messages peuvent manquer ou être retardés. Pendant l’actualisation de la zone, les dernières positions restent affichées jusqu’à leur expiration. Les positions datant de plus de 10 minutes sont retirées. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
+              <p>En ligne, touchez « AIS » juste après « Zone » dans les outils de la carte. Faites défiler la ligne d’outils si nécessaire. Les bateaux reçus apparaissent en triangles bleus ; touchez-en un pour voir son nom lorsqu’il est disponible, son MMSI et l’heure du signalement. Le nom peut arriver plus tard ou rester indisponible. Touchez de nouveau « AIS » pour arrêter.</p>
+              <p>Le message AIS sur la carte indique si la connexion ou l’actualisation est en cours, si elle a échoué ou s’il faut zoomer. L’activation transmet la zone affichée à Open Waters. La couche affiche les positions reçues par les stations bénévoles ; elle est désactivée à chaque réouverture et nécessite Internet.</p>
+              <p>Le triangle n’indique pas le cap du bateau. La couverture des récepteurs bénévoles est partielle ; des messages peuvent manquer ou être retardés. Pendant l’actualisation de la zone, les dernières positions restent affichées jusqu’à leur expiration. Les positions datant de plus de 10 minutes sont retirées et les bateaux disparaissent en cas de perte de connexion. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
               <p>Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>. L’accès anonyme est destiné à un usage personnel ; consultez les <a href="https://openwaters.io/terms/" target="_blank" rel="noopener noreferrer">conditions du fournisseur</a>.</p>
             </details>
             <details>
@@ -250,7 +251,7 @@
             <details>
               <summary>Hors connexion</summary>
               <p>Ouvrez d’abord l’application en ligne et laissez son cache s’installer. Ensuite, l’application, le catalogue d’épaves et les données locales peuvent être rouverts sans réseau. Le GPS dépend toujours du téléphone, de l’autorisation et de la réception satellite. Les fonds de carte et les profondeurs ne sont pas garantis hors ligne.</p>
-              <p>Dans une session de compte déjà ouverte sur cet appareil, les modifications sont conservées localement puis synchronisées quand la connexion revient et que l’application est ouverte. Dans « Mes données », vérifiez que le message indique « synchronisée » ; vous pouvez aussi toucher « Synchroniser maintenant ». Si un même élément a été modifié sur deux appareils, un message signale le conflit et des versions sont conservées : vérifiez les éléments nommés « conflit local » et les suppressions.</p>
+              <p>Dans une session de compte déjà ouverte sur cet appareil, les modifications sont conservées localement puis synchronisées quand la connexion revient et que l’application est ouverte. Dans « Mes données », vérifiez que le message indique « synchronisée » ; vous pouvez aussi toucher « Synchroniser maintenant ». Si un même élément a été modifié sur deux appareils, un message signale le conflit et des versions sont conservées : vérifiez les éléments nommés « conflit local » et les suppressions, puis touchez « J’ai vérifié les conflits ».</p>
               <p>Une première connexion au compte nécessite Internet. Sans Supabase configuré ou sans compte connecté, les sessions restent locales et ne sont pas envoyées aux autres appareils. Exportez régulièrement vos données ; ne supprimez pas les données du navigateur avant synchronisation.</p>
             </details>
             <details>
