@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=guidance-20261224-1">
+    <link rel="stylesheet" href="./styles.css?v=accounts-depth-20261224-1">
     <title>Cap Méditerranée — Navigation nautique</title>
   </head>
   <body>
@@ -47,15 +47,16 @@
             <div><span>DISTANCE</span><strong id="measure-distance">—</strong></div>
             <button id="create-measure-point" class="button button-primary" disabled>Créer le point et guider</button>
           </div>
-          <div class="map-key"><i></i> Sondes EMODnet · mètres</div>
+          <div class="map-key"><i></i><span id="depth-legend">Sondes EMODnet · mètres</span></div>
           <div id="map-message" class="map-message">Déplacement libre · choisissez un outil pour ajouter un point ou un rail</div>
           <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet</div>
         </div>
-        <div class="bottom-readout">
+        <div id="bottom-readout" class="bottom-readout">
           <div><span class="readout-label">POSITION</span><strong id="position-readout">—</strong></div>
           <div><span class="readout-label">VITESSE / CAP</span><strong id="motion-readout">—</strong></div>
           <div><span class="readout-label">DÉRIVE</span><strong id="drift-readout">En attente</strong></div>
           <button id="compass-button" class="compass-button"><span>◉</span> Boussole</button>
+          <button id="bottom-panel-toggle" class="bottom-panel-toggle" type="button" aria-expanded="true" aria-label="Réduire la barre d’informations" title="Réduire la barre d’informations">⌄</button>
         </div>
       </section>
 
@@ -180,17 +181,15 @@
     <dialog id="account-dialog">
       <form id="account-form">
         <div class="dialog-heading"><div><span class="eyebrow">COMPTE PERSONNEL</span><h2 id="account-title">Connexion</h2></div><button type="button" class="close-button" data-close-account aria-label="Fermer">×</button></div>
-        <p class="small muted">Chaque compte ne voit que ses propres sessions. Pour transmettre des données, utilisez l’export et l’import JSON.</p>
-        <label id="account-phone-label">Numéro de téléphone<input id="account-phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+33612345678" required></label>
+        <p class="small muted">Choisissez un pseudo et un mot de passe. Aucun e-mail ni numéro n’est demandé. Chaque compte ne voit que ses propres sessions.</p>
+        <label id="account-username-label">Pseudo<input id="account-username" type="text" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_-]{2,31}" required></label>
         <label id="account-password-label">Mot de passe<input id="account-password" type="password" autocomplete="current-password" minlength="8" required></label>
-        <label id="account-code-label" class="hidden">Code reçu par SMS<input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
         <div id="account-message" class="account-message" role="status"></div>
         <div class="dialog-actions"><button type="button" id="account-mode-toggle" class="text-button">Créer un compte</button><span></span><button type="submit" id="account-submit" class="button button-primary">Connexion</button></div>
-        <button type="button" id="resend-code-button" class="button button-secondary full-width hidden">Renvoyer le code SMS</button>
         <button type="button" id="logout-button" class="button button-secondary full-width hidden">Se déconnecter</button>
       </form>
     </dialog>
-    <script src="./supabase-config.js?v=private-sessions-4" defer></script>
-    <script src="./app.js?v=guidance-20261224-1" defer></script>
+    <script src="./supabase-config.js?v=private-sessions-5" defer></script>
+    <script src="./app.js?v=accounts-depth-20261224-1" defer></script>
   </body>
 </html>

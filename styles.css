@@ -26,3 +26,11 @@
 .guidance-metrics strong{display:block;margin-top:6px;font:500 18px 'DM Mono',monospace}
 .guidance-note{margin:12px 0}
 @media(max-width:420px){.guidance-compass{width:min(66vw,260px)}.guidance-metrics strong{font-size:15px}}
+.bottom-panel-toggle{width:30px;height:30px;padding:0;border:1px solid #31505b;border-radius:7px;background:#123441;color:var(--aqua);font-size:18px;line-height:1;cursor:pointer}
+.bottom-readout.collapsed{height:32px;min-height:32px;padding:0 12px;justify-content:flex-end}
+.bottom-readout.collapsed>div,.bottom-readout.collapsed>.compass-button{display:none}
+.bottom-readout.collapsed .bottom-panel-toggle{margin-left:auto}
+.target-grid{gap:16px}
+.target-grid>div{min-width:0}
+.target-grid b{font-size:13px}
+@media(max-width:850px){.bottom-readout.collapsed{height:32px;min-height:32px}}

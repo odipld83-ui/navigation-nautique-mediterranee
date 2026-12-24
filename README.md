@@ -8,9 +8,10 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Points de route créés au toucher, éditables par déplacement ou par coordonnées en degrés décimaux, degrés/minutes ou degrés/minutes/secondes.
 - La carte est en déplacement libre par défaut. Le bouton « Point » arme la création d’un point unique, puis revient automatiquement au déplacement.
 - Mesure azimut/distance interactive : choisir une origine, appuyer-glisser l’extrémité avec le cap et la distance visibles, puis créer un point et activer son guidage boussole.
-- Comptes par numéro de téléphone et mot de passe, avec vérification SMS; la connexion reste mémorisée jusqu’à la déconnexion. Les sessions privées sont créées à la première connexion, puis retrouvées aux ouvertures suivantes.
-- Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par coordonnées GPS, cap ou longueur.
-- Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance, vitesse GPS et écart latéral à la route.
+- Comptes par pseudo et mot de passe, sans vérification e-mail/téléphone; la connexion reste mémorisée jusqu’à la déconnexion. Les sessions privées sont créées à la première connexion, puis retrouvées aux ouvertures suivantes.
+- Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par coordonnées GPS, cap ou longueur; les distances sont indiquées en milles nautiques et en mètres.
+- Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance dans les deux unités, vitesse GPS et écart latéral à la route.
+- Barre d’informations inférieure repliable pour agrandir la carte à l’écran.
 - Interrogation de la couche bathymétrique EMODnet, enregistrement local IndexedDB des points, routes et traces GPS, import et export JSON.
 - Zoom tactile par pincement à deux doigts et affichage automatique des sondes EMODnet en mètres à partir du zoom 5.
 - Coquille de l’application mise en cache pour une utilisation hors ligne après le premier chargement.
@@ -23,7 +24,7 @@ Les données utilisateur sont enregistrées dans la base IndexedDB du navigateur
 
 ## Activer les comptes privés
 
-Les comptes en ligne nécessitent un projet Supabase. Dans son SQL Editor, exécutez [`supabase/schema.sql`](supabase/schema.sql) pour créer la table des sessions et ses politiques RLS : chaque ligne est limitée à l’identifiant du compte authentifié. Dans **Authentication → Sign In / Providers**, activez Phone et configurez un fournisseur SMS. La création de compte envoie un code à six chiffres pour vérifier le numéro; saisissez le numéro au format international, par exemple `+33612345678`.
+Les comptes en ligne nécessitent un projet Supabase. Dans son SQL Editor, exécutez [`supabase/schema.sql`](supabase/schema.sql) pour créer la table des sessions et ses politiques RLS : chaque ligne est limitée à l’identifiant du compte authentifié. L’application transforme le pseudo en adresse interne non distribuable (`@users.cap-mediterranee.invalid`) pour utiliser l’authentification Supabase, sans demander ni vérifier d’adresse e-mail ou de numéro. Dans **Authentication → Providers → Email**, désactivez **Confirm email** pour que la création ouvre la session immédiatement. Les pseudos sont uniques et limités aux lettres minuscules, chiffres, tirets et soulignements. Sans e-mail ou téléphone, la récupération du compte ou du mot de passe est impossible : l’utilisateur doit conserver son pseudo et son mot de passe.
 
 Dans les paramètres du dépôt GitHub, ajoutez les variables d’Actions `SUPABASE_URL` et `SUPABASE_ANON_KEY` depuis les paramètres API du projet Supabase (clé publique `anon` / publishable uniquement; jamais la clé `service_role`). Relancez ensuite le workflow Pages. Tant que ces variables ne sont pas définies, l’application utilise des sessions locales propres à cet appareil et indique que la connexion en ligne n’est pas configurée. Après une connexion réussie, l’application restaure automatiquement la session lors des ouvertures ultérieures; l’utilisateur n’a à se reconnecter qu’après une déconnexion ou l’expiration/révocation des identifiants.
 

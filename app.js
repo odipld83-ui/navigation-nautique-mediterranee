@@ -16,8 +16,9 @@
     depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
     db: null, dbName: "cap-mediterranee-guest", watchId: null,
     account: null, authSession: null, sessions: [], sessionId: null,
-    authMode: localStorage.getItem("cap-pending-phone") ? "verify" : "login", syncTimer: null
+    authMode: "login", syncTimer: null
   };
+  localStorage.removeItem("cap-pending-phone");
   const supabaseConfig = window.SUPABASE_CONFIG || { url: "", anonKey: "" };
   const settings = {
     format: localStorage.getItem("coordinate-format") || "decimal",
@@ -110,21 +111,18 @@
   }
 
   function renderAccount() {
-    $("#account-button").textContent = state.account ? state.account.phone || state.account.email : "Connexion";
-    if (!$("#account-phone").value && localStorage.getItem("cap-pending-phone")) {
-      $("#account-phone").value = localStorage.getItem("cap-pending-phone");
-    }
+    $("#account-button").textContent = state.account
+      ? state.account.user_metadata?.username || state.account.username || "Mon compte"
+      : "Connexion";
     $("#logout-button").classList.toggle("hidden", !state.account);
-    $("#account-phone-label").classList.toggle("hidden", !!state.account);
-    $("#account-title").textContent = state.account ? "Compte connecté" : state.authMode === "signup" ? "Créer un compte" : state.authMode === "verify" ? "Vérifier le numéro" : "Connexion";
-    $("#account-submit").textContent = state.authMode === "signup" ? "Créer mon compte" : state.authMode === "verify" ? "Vérifier le code" : "Connexion";
-    $("#account-mode-toggle").textContent = state.authMode === "signup" ? "J’ai déjà un compte" : state.authMode === "verify" ? "Retour à la connexion" : "Créer un compte";
-    $("#account-password-label").classList.toggle("hidden", !!state.account || state.authMode === "verify");
-    $("#account-password").required = !state.account && state.authMode !== "verify";
-    $("#account-code-label").classList.toggle("hidden", !!state.account || state.authMode !== "verify");
+    $("#account-username-label").classList.toggle("hidden", !!state.account);
+    $("#account-title").textContent = state.account ? "Compte connecté" : state.authMode === "signup" ? "Créer un compte" : "Connexion";
+    $("#account-submit").textContent = state.authMode === "signup" ? "Créer mon compte" : "Connexion";
+    $("#account-mode-toggle").textContent = state.authMode === "signup" ? "J’ai déjà un compte" : "Créer un compte";
+    $("#account-password-label").classList.toggle("hidden", !!state.account);
+    $("#account-password").required = !state.account;
     $("#account-submit").classList.toggle("hidden", !!state.account);
     $("#account-mode-toggle").classList.toggle("hidden", !!state.account);
-    $("#resend-code-button").classList.toggle("hidden", !!state.account || state.authMode !== "verify");
     const select = $("#session-select");
     select.replaceChildren();
     if (!state.sessions.length) {
@@ -320,56 +318,31 @@
       return;
     }
     try {
-      const phone = $("#account-phone").value.trim().replace(/[\s().-]/g, "");
-      if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
-        throw new Error("Saisissez le numéro au format international, par exemple +33612345678.");
-      }
-      if (state.authMode === "verify") {
-        const token = $("#account-code").value.trim();
-        if (!/^\d{6}$/.test(token)) throw new Error("Saisissez le code SMS à 6 chiffres.");
-        message.textContent = "Vérification du numéro…";
-        const result = await supabaseRequest("auth/v1/verify", {
-          method: "POST", authenticated: false, body: { phone, token, type: "sms" }
-        });
-        if (!result?.access_token || !result.user?.id) throw new Error("Vérification réussie mais session absente. Connectez-vous avec votre numéro.");
-        localStorage.removeItem("cap-pending-phone");
-        saveAuthSession(result);
-        await setupAccount(result.user);
-        return;
+      const username = $("#account-username").value.trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9_-]{2,31}$/.test(username)) {
+        throw new Error("Le pseudo doit contenir 3 à 32 caractères : lettres, chiffres, tiret ou soulignement.");
       }
       const password = $("#account-password").value;
+      const email = `${username}@users.cap-mediterranee.invalid`;
       const endpoint = state.authMode === "signup" ? "auth/v1/signup" : "auth/v1/token?grant_type=password";
-      message.textContent = state.authMode === "signup" ? "Création du compte…" : "Connexion sécurisée…";
+      message.textContent = state.authMode === "signup" ? "Création du compte…" : "Connexion…";
       const result = await supabaseRequest(endpoint, {
-        method: "POST", authenticated: false, body: { phone, password }
+        method: "POST",
+        authenticated: false,
+        body: state.authMode === "signup"
+          ? { email, password, data: { username } }
+          : { email, password }
       });
       if (!result?.access_token || !result.user?.id) {
-        state.authMode = state.authMode === "signup" ? "verify" : "login";
-        if (state.authMode === "verify") localStorage.setItem("cap-pending-phone", phone);
-        renderAccount();
-        message.textContent = state.authMode === "verify"
-          ? "Un code SMS a été envoyé. Saisissez-le pour vérifier votre numéro."
-          : "Compte créé. Connectez-vous avec votre numéro et votre mot de passe.";
+        message.textContent = state.authMode === "signup"
+          ? "La création n’a pas ouvert de session. Désactivez la confirmation d’e-mail dans Supabase."
+          : "Connexion impossible : vérifiez le pseudo et le mot de passe.";
         return;
       }
-      localStorage.removeItem("cap-pending-phone");
       saveAuthSession(result);
       await setupAccount(result.user);
     } catch (error) {
       message.textContent = `Impossible de se connecter : ${error.message}`;
-    }
-  }
-
-  async function resendPhoneCode() {
-    try {
-      const phone = $("#account-phone").value.trim().replace(/[\s().-]/g, "");
-      if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error("Vérifiez le numéro au format international.");
-      await supabaseRequest("auth/v1/resend", {
-        method: "POST", authenticated: false, body: { phone, type: "sms" }
-      });
-      $("#account-message").textContent = "Un nouveau code SMS a été envoyé.";
-    } catch (error) {
-      $("#account-message").textContent = `Impossible de renvoyer le code : ${error.message}`;
     }
   }
 
@@ -486,6 +459,9 @@
   const metersToNm = meters => meters / 1852;
   function distanceLabel(meters, unit = settings.unit) {
     return unit === "nm" ? `${metersToNm(meters).toFixed(2)} NQ` : `${Math.round(meters).toLocaleString("fr-FR")} m`;
+  }
+  function dualDistanceLabel(meters) {
+    return `${metersToNm(meters).toFixed(2)} NQ · ${Math.round(meters).toLocaleString("fr-FR")} m`;
   }
   function speedLabel(mps) {
     const knots = mps / 0.514444;
@@ -634,7 +610,7 @@
       layers: "emodnet:mean_atlas", query_layers: "emodnet:mean_atlas",
       styles: "", srs: "EPSG:3857", bbox: `${minX},${minY},${maxX},${maxY}`,
       width: "256", height: "256", x: String(Math.floor(pixel.x - tx * 256)),
-      y: String(Math.floor(pixel.y - ty * 256)), info_format: "application/json", feature_count: "1"
+      y: String(Math.floor(pixel.y - ty * 256)), info_format: "text/plain", feature_count: "1"
     });
     return fetch(`https://ows.emodnet-bathymetry.eu/wms?${params}`, { signal }).then(async response => {
       if (!response.ok) return null;
@@ -658,6 +634,7 @@
   function scheduleSoundings() {
     if (!settings.depth || state.zoom < 5) {
       state.depthSamples = [];
+      $("#depth-legend").textContent = "Sondes à partir du zoom 5";
       renderOverlay();
       return;
     }
@@ -676,6 +653,9 @@
     state.depthRequest = controller;
     const sequence = ++state.depthSequence;
     state.lastDepthView = view;
+    state.depthSamples = [];
+    $("#depth-legend").textContent = "Chargement des profondeurs…";
+    renderOverlay();
     const stepX = Math.max(180, view.width / 5), stepY = Math.max(180, view.height / 4);
     const samples = [];
     for (let x = stepX / 2; x < view.width; x += stepX) {
@@ -683,11 +663,17 @@
         samples.push(pointAtScreen(x, y));
       }
     }
-    const results = await Promise.allSettled(samples.map(point => soundingAt(point, controller.signal)));
+    const requests = samples.map(point => soundingAt(point, controller.signal).then(sounding => {
+      if (sounding && sequence === state.depthSequence && !controller.signal.aborted) {
+        state.depthSamples.push(sounding);
+        $("#depth-legend").textContent = `Sondes EMODnet · ${state.depthSamples.length} · mètres`;
+        renderOverlay();
+      }
+      return sounding;
+    }));
+    await Promise.allSettled(requests);
     if (sequence !== state.depthSequence || controller.signal.aborted) return;
-    state.depthSamples = results
-      .filter(result => result.status === "fulfilled" && result.value)
-      .map(result => result.value);
+    if (!state.depthSamples.length) $("#depth-legend").textContent = "Aucune sonde reçue · vérifiez le réseau";
     renderOverlay();
   }
 
@@ -705,7 +691,7 @@
       const pos = screenPosition(sounding);
       if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
       const label = svgElement("text", {
-        x: pos.x, y: pos.y, fill: "#f1fff8", "font-size": "10", "font-weight": "700",
+        x: pos.x, y: pos.y, fill: "#ffffff", "font-size": "12", "font-weight": "800",
         "text-anchor": "middle", "dominant-baseline": "central", stroke: "#073441",
         "stroke-width": "4", "paint-order": "stroke", class: "sounding-label"
       });
@@ -736,7 +722,7 @@
       }
       const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const label = svgElement("text", { x: middle.x + 7, y: middle.y - 7, fill: "#073c45", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke" });
-      label.textContent = `${route.name} · ${route.bearing.toFixed(0)}° · ${distanceLabel(route.length)}`;
+      label.textContent = `${route.name} · ${route.bearing.toFixed(0)}° · ${dualDistanceLabel(route.length)}`;
       svg.appendChild(label);
     }
     for (const point of state.points) {
@@ -796,7 +782,7 @@
         row.className = "route-row";
         row.innerHTML = `<div class="route-name"><strong></strong><small></small></div><button class="tiny-button">Éditer</button>`;
         row.querySelector("strong").textContent = route.name;
-        row.querySelector("small").textContent = `${route.bearing.toFixed(1)}° · ${distanceLabel(route.length)}`;
+        row.querySelector("small").textContent = `${route.bearing.toFixed(1)}° · ${dualDistanceLabel(route.length)}`;
         row.querySelector(".route-name").addEventListener("click", () => { state.center = { lat: (route.start.lat + route.end.lat) / 2, lon: (route.start.lon + route.end.lon) / 2 }; state.zoom = Math.max(state.zoom, 9); updateTiles(); });
         row.querySelector(".tiny-button").addEventListener("click", () => editRoute(route));
         routesList.appendChild(row);
@@ -838,19 +824,19 @@
       if (position) {
         const bearing = bearingBetween(position, target), meters = distanceMeters(position, target);
         $("#target-bearing").textContent = `${bearing.toFixed(1)}°`;
-        $("#target-distance").textContent = distanceLabel(meters);
+        $("#target-distance").textContent = dualDistanceLabel(meters);
         $("#guide-bearing").textContent = `${bearing.toFixed(0)}°`;
-        $("#guide-distance").textContent = distanceLabel(meters);
+        $("#guide-distance").textContent = dualDistanceLabel(meters);
         $("#guide-arrow").style.transform = `rotate(${bearing}deg)`;
         $("#guidance-needle").style.transform = `rotate(${bearing - (state.heading || 0)}deg)`;
         $("#guidance-bearing").textContent = `${bearing.toFixed(0)}°`;
-        $("#guidance-distance").textContent = distanceLabel(meters);
+        $("#guidance-distance").textContent = dualDistanceLabel(meters);
         $("#guidance-speed").textContent = position.speed == null ? "—" : speedLabel(position.speed);
         if (state.guide && !state.guideOrigin) state.guideOrigin = { lat: position.lat, lon: position.lon };
         const error = state.guideOrigin ? crossTrackMeters(state.guideOrigin, target, position) : null;
         $("#guidance-cross-track").textContent = error == null
           ? state.guide ? "En attente du GPS" : "Lancez le guidage"
-          : `${distanceLabel(Math.abs(error))} ${Math.abs(error) < 1 ? "" : error > 0 ? "à droite" : "à gauche"}`.trim();
+          : `${dualDistanceLabel(Math.abs(error))} ${Math.abs(error) < 1 ? "" : error > 0 ? "à droite" : "à gauche"}`.trim();
         $("#guide-state").textContent = state.guide ? "Guidage actif" : "Prêt";
         $("#guidance-state").textContent = state.guide ? "Guidage actif" : "Destination sélectionnée";
       } else {
@@ -917,7 +903,7 @@
     if (!visible) return;
     const meters = distanceMeters(state.measurement.start, state.measurement.end);
     $("#measure-bearing").textContent = `${bearingBetween(state.measurement.start, state.measurement.end).toFixed(1)}°`;
-    $("#measure-distance").textContent = distanceLabel(meters);
+    $("#measure-distance").textContent = dualDistanceLabel(meters);
     $("#create-measure-point").disabled = meters < 1;
   }
 
@@ -1369,6 +1355,16 @@
     }, true);
   }
 
+  function setBottomPanelCollapsed(collapsed) {
+    $("#bottom-readout").classList.toggle("collapsed", collapsed);
+    const button = $("#bottom-panel-toggle");
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.setAttribute("aria-label", collapsed ? "Agrandir la barre d’informations" : "Réduire la barre d’informations");
+    button.title = collapsed ? "Agrandir la barre d’informations" : "Réduire la barre d’informations";
+    button.textContent = collapsed ? "⌃" : "⌄";
+    localStorage.setItem("bottom-panel-collapsed", String(collapsed));
+  }
+
   function init() {
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
@@ -1392,6 +1388,9 @@
       showGuidance(true);
     });
     $("#compass-button").addEventListener("click", () => showGuidance(false));
+    $("#bottom-panel-toggle").addEventListener("click", () => {
+      setBottomPanelCollapsed(!$("#bottom-readout").classList.contains("collapsed"));
+    });
     $("#stop-guidance").addEventListener("click", () => {
       state.guide = false;
       state.guideOrigin = null;
@@ -1411,7 +1410,7 @@
     $("#create-measure-point").addEventListener("click", createMeasuredPoint);
     $("#account-button").addEventListener("click", () => {
       $("#account-message").textContent = state.account
-        ? `Connecté en tant que ${state.account.phone || state.account.email}. Les sessions sont privées à ce compte.`
+        ? `Connecté en tant que ${state.account.user_metadata?.username || state.account.username || "Mon compte"}. Les sessions sont privées à ce compte.`
         : configuredSupabase() ? "" : "Le compte en ligne attend la configuration du projet Supabase.";
       $("#account-dialog").showModal();
     });
@@ -1421,7 +1420,6 @@
       renderAccount();
     });
     $("#account-form").addEventListener("submit", submitAccountForm);
-    $("#resend-code-button").addEventListener("click", resendPhoneCode);
     document.querySelectorAll("[data-close-account]").forEach(button => button.addEventListener("click", () => $("#account-dialog").close()));
     $("#logout-button").addEventListener("click", logout);
     $("#new-session-button").addEventListener("click", () => createSession().catch(error => {
@@ -1450,6 +1448,7 @@
     $("#edit-form").addEventListener("submit", saveDialog);
     $("#delete-item").addEventListener("click", deleteDialogItem);
     setMode("pan");
+    setBottomPanelCollapsed(localStorage.getItem("bottom-panel-collapsed") === "true");
     map.addEventListener("pointerdown", pointerDown);
     map.addEventListener("pointermove", pointerMove);
     map.addEventListener("pointerup", pointerUp);
