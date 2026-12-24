@@ -45,6 +45,6 @@
   .tabs{gap:8px;padding:0 10px}
   .panel-size-toggle{display:block;margin-left:auto;padding:8px;border:1px solid var(--line);border-radius:7px;background:#1a3b47;color:var(--aqua);font:600 10px Manrope,system-ui,sans-serif;cursor:pointer}
   .workspace:not(.panel-expanded) .panel{display:none}
-  .workspace.panel-expanded{grid-template-rows:minmax(0,60dvh) minmax(0,1fr)}
+  .workspace.panel-expanded{grid-template-rows:minmax(min(260px,55%),35%) minmax(0,1fr)}
   .workspace.map-expanded{grid-template-rows:minmax(0,1fr)}
 }
