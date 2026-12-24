@@ -1431,6 +1431,16 @@
     localStorage.setItem("bottom-panel-collapsed", String(collapsed));
   }
 
+  function setSidePanelCollapsed(collapsed) {
+    $(".workspace").classList.toggle("map-expanded", collapsed);
+    $("#side-panel").hidden = collapsed;
+    const button = $("#side-panel-toggle");
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.textContent = collapsed ? "Afficher panneau" : "Agrandir carte";
+    localStorage.setItem("side-panel-collapsed", String(collapsed));
+    requestAnimationFrame(updateTiles);
+  }
+
   function init() {
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
@@ -1456,6 +1466,9 @@
     $("#compass-button").addEventListener("click", () => showGuidance(false));
     $("#bottom-panel-toggle").addEventListener("click", () => {
       setBottomPanelCollapsed(!$("#bottom-readout").classList.contains("collapsed"));
+    });
+    $("#side-panel-toggle").addEventListener("click", () => {
+      setSidePanelCollapsed(!$("#side-panel").hidden);
     });
     $("#stop-guidance").addEventListener("click", () => {
       state.guide = false;
@@ -1515,6 +1528,7 @@
     $("#delete-item").addEventListener("click", deleteDialogItem);
     setMode("pan");
     setBottomPanelCollapsed(localStorage.getItem("bottom-panel-collapsed") === "true");
+    setSidePanelCollapsed(localStorage.getItem("side-panel-collapsed") === "true");
     map.addEventListener("pointerdown", pointerDown);
     map.addEventListener("pointermove", pointerMove);
     map.addEventListener("pointerup", pointerUp);

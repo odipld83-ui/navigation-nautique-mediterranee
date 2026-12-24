@@ -34,3 +34,7 @@
 .target-grid>div{min-width:0}
 .target-grid b{font-size:13px}
 @media(max-width:850px){.bottom-readout.collapsed{height:0;min-height:0}}
+.workspace.map-expanded{grid-template-columns:minmax(0,1fr)}
+.side-panel[hidden]{display:none}
+.map-controls .side-panel-toggle{width:auto;min-height:39px;padding:6px 9px;font:700 10px Manrope,system-ui,sans-serif}
+@media(max-width:850px){.workspace.map-expanded .map-shell{height:calc(100dvh - 60px);min-height:0}}
