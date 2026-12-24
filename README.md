@@ -18,6 +18,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Chaque point (dans « Mes données ») et chaque rail (dans « Navigation ») peut être masqué ou affiché sur la carte sans être supprimé. Ce choix est enregistré avec la session et exporté; masquer un point n'arrête pas son guidage.
 - Catalogue local de 1 374 repères d’épaves autour de la Méditerranée : dans « Mes données », recherchez un nom ou cochez l’affichage et zoomez au niveau 9 pour voir les points violets. Les épaves sont masquées par défaut et le choix d’affichage est conservé. Touchez-en une pour voir sa source, la situer ou l’ajouter à vos points.
 - Écran de guidage plein écran avec boussole orientée par le téléphone, cap, distance dans les deux unités, vitesse GPS et écart latéral à la route.
+- Depuis la fenêtre d'un point ou d'un rail, « Enregistrer et rejoindre » démarre le guidage vers le point ou la sortie du rail. Le guidage vers une sortie suit les coordonnées du rail, sans créer de point distinct.
 - Barre d’informations inférieure repliable pour agrandir la carte à l’écran.
 - Bouton « Agrandir carte » pour masquer le panneau, puis « Afficher panneau » pour le retrouver.
 - Onglet « Tuto » intégré, accessible hors ligne, expliquant les fonctions et leurs limites.
