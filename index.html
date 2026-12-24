@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=map-panel-20261224-4">
+    <link rel="stylesheet" href="./styles.css?v=map-panel-20261224-5">
     <title>Cap Méditerranée — Navigation nautique</title>
   </head>
   <body>
@@ -66,6 +66,7 @@
           <button class="tab active" data-panel="nav-panel">Navigation</button>
           <button class="tab" data-panel="data-panel">Mes données</button>
           <button class="tab" data-panel="settings-panel">Réglages</button>
+          <button id="panel-size-toggle" class="panel-size-toggle" type="button" aria-controls="nav-panel data-panel settings-panel" aria-expanded="false">Agrandir</button>
         </nav>
 
         <section id="nav-panel" class="panel active">
@@ -191,6 +192,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=map-panel-20261224-3" defer></script>
+    <script src="./app.js?v=map-panel-20261224-5" defer></script>
   </body>
 </html>

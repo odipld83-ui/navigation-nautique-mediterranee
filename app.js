@@ -1441,6 +1441,15 @@
     requestAnimationFrame(updateTiles);
   }
 
+  function setPanelExpanded(expanded) {
+    $(".workspace").classList.toggle("panel-expanded", expanded);
+    const button = $("#panel-size-toggle");
+    button.setAttribute("aria-expanded", String(expanded));
+    button.textContent = expanded ? "Réduire" : "Agrandir";
+    $("#side-panel").scrollTop = 0;
+    requestAnimationFrame(updateTiles);
+  }
+
   function init() {
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
@@ -1469,6 +1478,9 @@
     });
     $("#side-panel-toggle").addEventListener("click", () => {
       setSidePanelCollapsed(!$("#side-panel").hidden);
+    });
+    $("#panel-size-toggle").addEventListener("click", () => {
+      setPanelExpanded(!$(".workspace").classList.contains("panel-expanded"));
     });
     $("#stop-guidance").addEventListener("click", () => {
       state.guide = false;
@@ -1550,6 +1562,7 @@
     document.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach(item => item.classList.toggle("active", item === tab));
       document.querySelectorAll(".panel").forEach(panel => panel.classList.toggle("active", panel.id === tab.dataset.panel));
+      if (window.matchMedia("(max-width: 850px)").matches) setPanelExpanded(true);
     }));
     $("#offline-button").addEventListener("click", () => {
       $("#map-message").textContent = navigator.onLine ? "Application disponible hors ligne · fonds de carte non garantis" : "Mode hors ligne · fonds de carte indisponibles";

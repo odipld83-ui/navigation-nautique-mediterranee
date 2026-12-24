@@ -37,9 +37,14 @@
 .workspace.map-expanded{grid-template-columns:minmax(0,1fr)}
 .side-panel[hidden]{display:none}
 .map-controls .side-panel-toggle{width:auto;min-height:39px;padding:6px 9px;font:700 10px Manrope,system-ui,sans-serif}
+.panel-size-toggle{display:none}
 @media(max-width:850px){
-  .workspace{height:calc(100dvh - 60px);min-height:0;grid-template-rows:minmax(0,1fr) min(150px,30dvh)}
+  .workspace{height:calc(100dvh - 60px);min-height:0;grid-template-rows:minmax(0,1fr) 53px}
   .map-shell{height:auto;min-height:0}
   .side-panel{min-height:0;overflow:auto;overscroll-behavior:contain}
+  .tabs{gap:8px;padding:0 10px}
+  .panel-size-toggle{display:block;margin-left:auto;padding:8px;border:1px solid var(--line);border-radius:7px;background:#1a3b47;color:var(--aqua);font:600 10px Manrope,system-ui,sans-serif;cursor:pointer}
+  .workspace:not(.panel-expanded) .panel{display:none}
+  .workspace.panel-expanded{grid-template-rows:minmax(0,60dvh) minmax(0,1fr)}
   .workspace.map-expanded{grid-template-rows:minmax(0,1fr)}
 }
