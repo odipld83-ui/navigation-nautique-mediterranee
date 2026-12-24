@@ -10,7 +10,7 @@
   const state = {
     center: { lat: 41.4, lon: 5.2 }, zoom: 7,
     points: [], routes: [], tracks: [], activeTarget: null,
-    mode: "point", routeStart: null, simulated: null, position: null,
+    mode: "pan", routeStart: null, simulated: null, position: null,
     heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
     trackPoints: [], drag: null, pinch: null, pointers: new Map(), depthSamples: [],
     depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
@@ -471,7 +471,7 @@
     state.points.push(point);
     await saveRecord("points", point);
     state.activeTarget = point.id;
-    setMode("point");
+    setMode("pan");
     renderAll();
     editPoint(point);
   }
@@ -524,14 +524,14 @@
     $("#route-button").classList.toggle("active", mode === "route");
     $("#depth-button").classList.toggle("active", mode === "depth");
     $("#simulate-button").classList.toggle("active", mode === "simulate");
-    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour créer un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : "Touchez la carte pour simuler le GPS";
+    $("#map-message").textContent = mode === "point" ? "Touchez la carte pour ajouter un point" : mode === "route" ? "Touchez la carte pour définir le départ du rail" : mode === "depth" ? "Touchez la carte pour interroger la profondeur" : mode === "simulate" ? "Touchez la carte pour simuler le GPS" : "Déplacement libre · choisissez un outil pour ajouter un point ou un rail";
   }
 
   async function createRoute(start, end) {
     const route = { id: uid(), name: `Rail ${state.routes.length + 1}`, start, end, bearing: bearingBetween(start, end), length: distanceMeters(start, end) };
     state.routes.push(route);
     await saveRecord("routes", route);
-    setMode("point");
+    setMode("pan");
     renderAll();
     editRoute(route);
   }
@@ -673,10 +673,11 @@
       state.watchId = null;
       $("#gps-status").classList.add("on");
       $("#gps-status").innerHTML = "<i></i> GPS simulé";
-      setMode("point");
+      setMode("pan");
       renderAll();
     } else if (state.mode === "depth") {
       await probeDepth(point);
+      setMode("pan");
     } else if (state.mode === "route") {
       if (!state.routeStart) {
         state.routeStart = point;

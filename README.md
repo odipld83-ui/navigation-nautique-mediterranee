@@ -6,6 +6,7 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 
 - Position GPS du téléphone, vitesse/cap, estimation de dérive sur les 30 dernières secondes et position simulée par toucher sur la carte.
 - Points de route créés au toucher, éditables par déplacement ou par coordonnées en degrés décimaux, degrés/minutes ou degrés/minutes/secondes.
+- La carte est en déplacement libre par défaut. Le bouton « Point » arme la création d’un point unique, puis revient automatiquement au déplacement.
 - Rails créés sur la carte, déplaçables par leurs extrémités et modifiables par cap et longueur.
 - Azimut et distance vers un point, en milles nautiques (NQ) ou mètres, avec guidage visuel à la boussole lorsque le téléphone fournit son orientation.
 - Interrogation de la couche bathymétrique EMODnet, enregistrement local IndexedDB des points, routes et traces GPS, import et export JSON.
