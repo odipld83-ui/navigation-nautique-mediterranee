@@ -8,16 +8,18 @@
   const dbName = "cap-mediterranee";
   const stores = ["points", "routes", "tracks"];
   const state = {
-    center: { lat: 41.4, lon: 5.2 }, zoom: 5,
+    center: { lat: 41.4, lon: 5.2 }, zoom: 7,
     points: [], routes: [], tracks: [], activeTarget: null,
     mode: "point", routeStart: null, simulated: null, position: null,
-    heading: null, guide: false, compassMode: false,     tracking: false, motionSamples: [],
-    trackPoints: [], drag: null, db: null, watchId: null
+    heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
+    trackPoints: [], drag: null, pinch: null, pointers: new Map(), depthSamples: [],
+    depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
+    db: null, watchId: null
   };
   const settings = {
     format: localStorage.getItem("coordinate-format") || "decimal",
     unit: localStorage.getItem("distance-unit") || "nm",
-    depth: localStorage.getItem("depth-toggle") !== "false",
+    depth: true,
     seamarks: localStorage.getItem("seamark-toggle") !== "false"
   };
 
@@ -237,6 +239,77 @@
     }
     tileLayer.replaceChildren(frag);
     renderOverlay();
+    scheduleSoundings();
+  }
+
+  function soundingAt(point, signal) {
+    const pixel = project(point);
+    const tx = Math.floor(pixel.x / 256), ty = Math.floor(pixel.y / 256);
+    const bounds = tileUrl(state.zoom, tx, ty);
+    if (!bounds) return Promise.resolve(null);
+    const world = 20037508.342789244, span = world * 2 / (2 ** state.zoom);
+    const minX = -world + bounds.x * span, maxX = minX + span;
+    const maxY = world - bounds.y * span, minY = maxY - span;
+    const params = new URLSearchParams({
+      service: "WMS", version: "1.1.1", request: "GetFeatureInfo",
+      layers: "emodnet:mean_atlas", query_layers: "emodnet:mean_atlas",
+      styles: "", srs: "EPSG:3857", bbox: `${minX},${minY},${maxX},${maxY}`,
+      width: "256", height: "256", x: String(Math.floor(pixel.x - tx * 256)),
+      y: String(Math.floor(pixel.y - ty * 256)), info_format: "application/json", feature_count: "1"
+    });
+    return fetch(`https://ows.emodnet-bathymetry.eu/wms?${params}`, { signal }).then(async response => {
+      if (!response.ok) return null;
+      const body = await response.text();
+      let value;
+      try {
+        const result = JSON.parse(body);
+        const properties = result.features?.[0]?.properties || result.properties || {};
+        const depth = Object.entries(properties).find(([key]) => /depth|elevation|gray_index|value/i.test(key));
+        value = depth?.[1];
+      } catch {
+        value = body.match(/(?:depth|elevation|gray[_ ]index|value)\s*["']?\s*[:=]\s*["']?(-?\d+(?:[.,]\d+)?)/i)?.[1];
+      }
+      const depth = Number(String(value ?? "").replace(",", "."));
+      return Number.isFinite(depth) && Math.abs(depth) >= 0.5 && Math.abs(depth) <= 12000
+        ? { ...point, depth: Math.abs(depth) }
+        : null;
+    });
+  }
+
+  function scheduleSoundings() {
+    if (!settings.depth || state.zoom < 5) {
+      state.depthSamples = [];
+      renderOverlay();
+      return;
+    }
+    const center = project(state.center), rect = map.getBoundingClientRect();
+    const view = { zoom: state.zoom, x: center.x, y: center.y, width: rect.width, height: rect.height };
+    const previous = state.lastDepthView;
+    if (previous && previous.zoom === view.zoom && previous.width === view.width && previous.height === view.height
+      && Math.hypot(previous.x - view.x, previous.y - view.y) < 110) return;
+    clearTimeout(state.depthTimer);
+    state.depthTimer = setTimeout(() => loadSoundings(view), 650);
+  }
+
+  async function loadSoundings(view) {
+    state.depthRequest?.abort();
+    const controller = new AbortController();
+    state.depthRequest = controller;
+    const sequence = ++state.depthSequence;
+    state.lastDepthView = view;
+    const stepX = Math.max(180, view.width / 5), stepY = Math.max(180, view.height / 4);
+    const samples = [];
+    for (let x = stepX / 2; x < view.width; x += stepX) {
+      for (let y = stepY / 2; y < view.height; y += stepY) {
+        samples.push(pointAtScreen(x, y));
+      }
+    }
+    const results = await Promise.allSettled(samples.map(point => soundingAt(point, controller.signal)));
+    if (sequence !== state.depthSequence || controller.signal.aborted) return;
+    state.depthSamples = results
+      .filter(result => result.status === "fulfilled" && result.value)
+      .map(result => result.value);
+    renderOverlay();
   }
 
   function svgElement(name, attrs = {}) {
@@ -249,6 +322,17 @@
     const rect = map.getBoundingClientRect();
     svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     svg.replaceChildren();
+    for (const sounding of state.depthSamples) {
+      const pos = screenPosition(sounding);
+      if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
+      const label = svgElement("text", {
+        x: pos.x, y: pos.y, fill: "#f1fff8", "font-size": "10", "font-weight": "700",
+        "text-anchor": "middle", "dominant-baseline": "central", stroke: "#073441",
+        "stroke-width": "4", "paint-order": "stroke", class: "sounding-label"
+      });
+      label.textContent = `${sounding.depth.toFixed(0)} m`;
+      svg.appendChild(label);
+    }
     for (const route of state.routes) {
       const a = screenPosition(route.start), b = screenPosition(route.end);
       const line = svgElement("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "route-line", stroke: "#087a85", "stroke-width": "3", "stroke-dasharray": "8 5" });
@@ -455,17 +539,57 @@
   function pointerDown(event) {
     if (event.button !== undefined && event.button !== 0) return;
     if (event.target.closest?.("button")) return;
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    map.setPointerCapture(event.pointerId);
+    if (state.pointers.size === 2) {
+      const [first, second] = [...state.pointers.values()];
+      const midpoint = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+      const rect = map.getBoundingClientRect();
+      state.pinch = {
+        startDistance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+        startZoom: state.zoom,
+        startMidpoint: { x: midpoint.x - rect.left, y: midpoint.y - rect.top },
+        lastMidpoint: { x: midpoint.x - rect.left, y: midpoint.y - rect.top },
+        anchor: pointAtScreen(midpoint.x - rect.left, midpoint.y - rect.top)
+      };
+      state.pinch.zoom = state.zoom;
+      state.drag = null;
+      return;
+    }
+    if (state.pointers.size > 2) {
+      state.drag = null;
+      return;
+    }
     const target = event.target.closest?.("[data-type]");
     state.drag = {
       pointerId: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
       moved: false, type: target?.dataset.type || null, id: target?.dataset.id || null,
       end: Number(target?.dataset.end), startCenter: project(state.center)
     };
-    map.setPointerCapture(event.pointerId);
     if (target) event.stopPropagation();
   }
 
   function pointerMove(event) {
+    if (state.pointers.has(event.pointerId)) state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (state.pinch && state.pointers.size >= 2) {
+      const [first, second] = [...state.pointers.values()];
+      const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+      const midpoint = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+      const rect = map.getBoundingClientRect();
+      const previewZoom = Math.max(2, Math.min(18, state.pinch.startZoom + Math.log2(distance / state.pinch.startDistance)));
+      const zoom = Math.round(previewZoom);
+      const scale = 2 ** (previewZoom - state.pinch.startZoom);
+      state.pinch.lastMidpoint = { x: midpoint.x - rect.left, y: midpoint.y - rect.top };
+      state.pinch.zoom = zoom;
+      const dx = state.pinch.lastMidpoint.x - state.pinch.startMidpoint.x;
+      const dy = state.pinch.lastMidpoint.y - state.pinch.startMidpoint.y;
+      for (const layer of [tileLayer, svg]) {
+        layer.style.transformOrigin = `${state.pinch.startMidpoint.x}px ${state.pinch.startMidpoint.y}px`;
+        layer.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+      }
+      map.classList.add("pinching");
+      return;
+    }
     if (!state.drag || state.drag.pointerId !== event.pointerId) return;
     const dx = event.clientX - state.drag.lastX, dy = event.clientY - state.drag.lastY;
     if (Math.hypot(event.clientX - state.drag.x, event.clientY - state.drag.y) > 5) state.drag.moved = true;
@@ -495,6 +619,36 @@
   }
 
   async function pointerUp(event) {
+    if (state.pointers.has(event.pointerId)) state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (state.pinch) {
+      const pinch = state.pinch;
+      state.pinch = null;
+      state.pointers.delete(event.pointerId);
+      map.classList.remove("pinching");
+      for (const layer of [tileLayer, svg]) {
+        layer.style.transform = "";
+        layer.style.transformOrigin = "";
+      }
+      state.zoom = pinch.zoom ?? pinch.startZoom;
+      const anchorPixel = project(pinch.anchor, state.zoom);
+      const rect = map.getBoundingClientRect();
+      state.center = unproject({
+        x: anchorPixel.x - pinch.lastMidpoint.x + rect.width / 2,
+        y: anchorPixel.y - pinch.lastMidpoint.y + rect.height / 2
+      }, state.zoom);
+      updateTiles();
+      if (state.pointers.size === 1) {
+        const [pointerId, pointer] = [...state.pointers.entries()][0];
+        state.drag = {
+          pointerId, x: pointer.x, y: pointer.y, lastX: pointer.x, lastY: pointer.y,
+          moved: true, type: null, id: null, startCenter: project(state.center)
+        };
+      } else {
+        state.drag = null;
+      }
+      return;
+    }
+    state.pointers.delete(event.pointerId);
     if (!state.drag || state.drag.pointerId !== event.pointerId) return;
     const drag = state.drag;
     state.drag = null;
@@ -677,7 +831,6 @@
   function init() {
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
-    $("#depth-toggle").checked = settings.depth;
     $("#seamark-toggle").checked = settings.seamarks;
     $("#gps-button").addEventListener("click", enableGps);
     $("#zoom-in").addEventListener("click", () => zoomBy(1));
@@ -723,7 +876,6 @@
     });
     $("#coordinate-format").addEventListener("change", event => { settings.format = event.target.value; localStorage.setItem("coordinate-format", settings.format); renderLists(); updateNavigation(); });
     $("#distance-unit").addEventListener("change", event => { settings.unit = event.target.value; localStorage.setItem("distance-unit", settings.unit); renderLists(); updateNavigation(); });
-    $("#depth-toggle").addEventListener("change", event => { settings.depth = event.target.checked; localStorage.setItem("depth-toggle", settings.depth); updateTiles(); });
     $("#seamark-toggle").addEventListener("change", event => { settings.seamarks = event.target.checked; localStorage.setItem("seamark-toggle", settings.seamarks); updateTiles(); });
     $("#keep-screen").addEventListener("change", async event => {
       if (!("wakeLock" in navigator)) return;
@@ -740,7 +892,19 @@
     map.addEventListener("pointerdown", pointerDown);
     map.addEventListener("pointermove", pointerMove);
     map.addEventListener("pointerup", pointerUp);
-    map.addEventListener("pointercancel", () => { state.drag = null; });
+    map.addEventListener("pointercancel", event => {
+      state.pointers.delete(event.pointerId);
+      if (state.pinch) {
+        state.pinch = null;
+        map.classList.remove("pinching");
+        for (const layer of [tileLayer, svg]) {
+          layer.style.transform = "";
+          layer.style.transformOrigin = "";
+        }
+        updateTiles();
+      }
+      state.drag = null;
+    });
     map.addEventListener("wheel", event => { event.preventDefault(); zoomBy(event.deltaY < 0 ? 1 : -1); }, { passive: false });
     window.addEventListener("resize", updateTiles);
     document.querySelectorAll(".tab").forEach(tab => tab.addEventListener("click", () => {

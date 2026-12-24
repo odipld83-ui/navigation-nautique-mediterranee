@@ -39,6 +39,7 @@
             <button id="depth-button" class="tool-button" title="Touchez la carte pour interroger la bathymétrie">⌕ Profondeur</button>
             <button id="simulate-button" class="tool-button" title="Touchez la carte pour simuler le GPS">▷ Simuler</button>
           </div>
+          <div class="map-key"><i></i> Sondes EMODnet · mètres</div>
           <div id="map-message" class="map-message">Touchez la carte pour créer un point</div>
           <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet</div>
         </div>
@@ -106,7 +107,6 @@
             <label>Distance
               <select id="distance-unit"><option value="nm">Milles nautiques (NQ)</option><option value="m">Mètres</option></select>
             </label>
-            <label class="check-row"><input id="depth-toggle" type="checkbox" checked> Bathymétrie EMODnet</label>
             <label class="check-row"><input id="seamark-toggle" type="checkbox" checked> Aides à la navigation</label>
             <label class="check-row"><input id="keep-screen" type="checkbox"> Garder l’écran allumé</label>
             <p class="small muted">Le GPS nécessite une connexion HTTPS, l’autorisation de localisation et, sur certains appareils, le réglage de précision maximale.</p>
@@ -114,7 +114,7 @@
           </article>
           <article class="card">
             <span class="eyebrow">FONDS CARTOGRAPHIQUES</span>
-            <p class="small muted">OpenStreetMap et OpenSeaMap fournissent un contexte et des aides à la navigation. La bathymétrie EMODnet est un modèle de relief du fond, pas une carte marine officielle; résolution et couverture varient selon la zone.</p>
+            <p class="small muted">OpenStreetMap et OpenSeaMap fournissent un contexte et des aides à la navigation. Les sondes et contours EMODnet sont affichés sur la carte à partir d’un modèle de relief du fond, pas de mesures certifiées; couverture et résolution varient selon la zone. Elles nécessitent une connexion internet et apparaissent à partir du zoom 5.</p>
           </article>
         </section>
       </aside>
