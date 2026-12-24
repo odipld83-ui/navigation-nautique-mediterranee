@@ -44,28 +44,14 @@
   async function probeDepth(point) {
     $("#map-message").textContent = "Interrogation de la bathymétrie…";
     try {
-      const pixel = project(point);
-      const tx = Math.floor(pixel.x / 256), ty = Math.floor(pixel.y / 256);
-      const bounds = tileUrl(state.zoom, tx, ty);
-      if (!bounds) throw new Error("Aucune donnée bathymétrique à cet endroit.");
-      const world = 20037508.342789244, span = world * 2 / (2 ** state.zoom);
-      const minX = -world + bounds.x * span, maxX = minX + span;
-      const maxY = world - bounds.y * span, minY = maxY - span;
-      const params = new URLSearchParams({
-        service: "WMS", version: "1.1.1", request: "GetFeatureInfo",
-        layers: "emodnet:mean_atlas", query_layers: "emodnet:mean_atlas",
-        styles: "", srs: "EPSG:3857", bbox: `${minX},${minY},${maxX},${maxY}`,
-        width: "256", height: "256", x: String(Math.floor(pixel.x - tx * 256)),
-        y: String(Math.floor(pixel.y - ty * 256)), info_format: "text/plain", feature_count: "1"
-      });
-      const response = await fetch(`https://ows.emodnet-bathymetry.eu/wms?${params}`);
-      if (!response.ok) throw new Error(`Service bathymétrique indisponible (${response.status}).`);
-      const text = (await response.text()).trim();
-      const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-      const value = lines.find(line => /(?:depth|bathym|value|gray_index|pixel)/i.test(line)) || lines.at(-1);
-      $("#map-message").textContent = value ? `Bathymétrie EMODnet · ${value}` : "Pas de valeur bathymétrique disponible ici.";
+      const sounding = await soundingAt(point);
+      $("#map-message").textContent = sounding
+        ? `EMODnet · ≈ ${sounding.depth.toFixed(1)} m sous LAT`
+        : "Aucune profondeur sous LAT disponible ici.";
     } catch (error) {
-      $("#map-message").textContent = error instanceof TypeError ? "Bathymétrie indisponible hors ligne ou par le réseau." : error.message;
+      $("#map-message").textContent = error instanceof TypeError || error instanceof SyntaxError
+        ? "Bathymétrie indisponible ou réponse illisible."
+        : error.message;
     }
   }
 
@@ -540,14 +526,14 @@
   }
 
   function emodnetUrl(z, x, y) {
-    const max = 2 ** z, size = 2 ** z;
+    const size = 2 ** z;
     const bounds = tileUrl(z, x, y);
     if (!bounds) return null;
     const world = 20037508.342789244, span = world * 2 / size;
     const minX = -world + bounds.x * span, maxX = minX + span;
     const maxY = world - bounds.y * span, minY = maxY - span;
-    const layers = "emodnet:mean_atlas_contour";
-    return `https://ows.emodnet-bathymetry.eu/wms?service=WMS&version=1.1.1&request=GetMap&layers=${encodeURIComponent(layers)}&styles=&srs=EPSG:3857&bbox=${minX},${minY},${maxX},${maxY}&width=256&height=256&format=image/png&transparent=true`;
+    const layers = "emodnet:mean,emodnet:contours";
+    return `https://ows.emodnet-bathymetry.eu/wms?service=WMS&version=1.1.1&request=GetMap&layers=${encodeURIComponent(layers)}&styles=atlas_land,&srs=EPSG:3857&bbox=${minX},${minY},${maxX},${maxY}&width=256&height=256&format=image/png&transparent=true`;
   }
 
   function updateTiles() {
@@ -571,6 +557,17 @@
         tile.style.top = `${y * 256 - top}px`;
         tile.src = `https://tile.openstreetmap.org/${z}/${bounds.x}/${bounds.y}.png`;
         frag.appendChild(tile);
+        if (settings.depth) {
+          const depth = document.createElement("img");
+          depth.className = "tile";
+          depth.alt = "";
+          depth.draggable = false;
+          depth.style.left = tile.style.left;
+          depth.style.top = tile.style.top;
+          depth.style.opacity = "0.65";
+          depth.src = emodnetUrl(z, x, y);
+          frag.appendChild(depth);
+        }
         if (settings.seamarks) {
           const sea = document.createElement("img");
           sea.className = "tile";
@@ -581,16 +578,6 @@
           sea.src = `https://t1.openseamap.org/seamark/${z}/${bounds.x}/${bounds.y}.png`;
           frag.appendChild(sea);
         }
-        if (settings.depth) {
-          const depth = document.createElement("img");
-          depth.className = "tile";
-          depth.alt = "";
-          depth.draggable = false;
-          depth.style.left = tile.style.left;
-          depth.style.top = tile.style.top;
-          depth.src = emodnetUrl(z, x, y);
-          frag.appendChild(depth);
-        }
       }
     }
     tileLayer.replaceChildren(frag);
@@ -598,44 +585,45 @@
     scheduleSoundings();
   }
 
-  function soundingAt(point, signal) {
-    const pixel = project(point);
-    const tx = Math.floor(pixel.x / 256), ty = Math.floor(pixel.y / 256);
-    const bounds = tileUrl(state.zoom, tx, ty);
-    if (!bounds) return Promise.resolve(null);
-    const world = 20037508.342789244, span = world * 2 / (2 ** state.zoom);
-    const minX = -world + bounds.x * span, maxX = minX + span;
-    const maxY = world - bounds.y * span, minY = maxY - span;
+  async function soundingAt(point, signal) {
+    const lon = ((point.lon + 180) % 360 + 360) % 360 - 180;
+    const delta = 0.001;
+    if (Math.abs(lon) > 180 - delta || Math.abs(point.lat) > 90 - delta) return null;
     const params = new URLSearchParams({
       service: "WMS", version: "1.1.1", request: "GetFeatureInfo",
-      layers: "emodnet:mean_atlas", query_layers: "emodnet:mean_atlas",
-      styles: "", srs: "EPSG:3857", bbox: `${minX},${minY},${maxX},${maxY}`,
-      width: "256", height: "256", x: String(Math.floor(pixel.x - tx * 256)),
-      y: String(Math.floor(pixel.y - ty * 256)), info_format: "text/plain", feature_count: "1"
+      layers: "emodnet:mean", query_layers: "emodnet:mean",
+      styles: "", srs: "EPSG:4326",
+      bbox: `${lon - delta},${point.lat - delta},${lon + delta},${point.lat + delta}`,
+      width: "101", height: "101", x: "50", y: "50",
+      info_format: "application/json", feature_count: "1", format: "image/png"
     });
-    return fetch(`https://ows.emodnet-bathymetry.eu/wms?${params}`, { signal }).then(async response => {
-      if (!response.ok) return null;
-      const body = await response.text();
-      let value;
-      try {
-        const result = JSON.parse(body);
-        const properties = result.features?.[0]?.properties || result.properties || {};
-        const depth = Object.entries(properties).find(([key]) => /depth|elevation|gray_index|value/i.test(key));
-        value = depth?.[1];
-      } catch {
-        value = body.match(/(?:depth|elevation|gray[_ ]index|value)\s*["']?\s*[:=]\s*["']?(-?\d+(?:[.,]\d+)?)/i)?.[1];
-      }
-      const depth = Number(String(value ?? "").replace(",", "."));
-      return Number.isFinite(depth) && Math.abs(depth) >= 0.5 && Math.abs(depth) <= 12000
-        ? { ...point, depth: Math.abs(depth) }
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    const timeout = setTimeout(abort, 12000);
+    try {
+      const response = await fetch(`https://ows.emodnet-bathymetry.eu/wms?${params}`, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Service bathymétrique indisponible (${response.status}).`);
+      const result = await response.json();
+      const value = result.features?.[0]?.properties?.Depth;
+      return typeof value === "number" && Number.isFinite(value) && value < 0 && value >= -11000 && value !== -9999
+        ? { ...point, depth: -value }
         : null;
-    });
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
+    }
   }
 
   function scheduleSoundings() {
     if (!settings.depth || state.zoom < 5) {
+      clearTimeout(state.depthTimer);
+      state.depthRequest?.abort();
+      state.depthSequence++;
+      state.lastDepthView = null;
       state.depthSamples = [];
-      $("#depth-legend").textContent = "Sondes à partir du zoom 5";
+      $("#depth-legend").textContent = "Profondeurs estimées dès le zoom 5";
       renderOverlay();
       return;
     }
@@ -645,6 +633,11 @@
     if (previous && previous.zoom === view.zoom && previous.width === view.width && previous.height === view.height
       && Math.hypot(previous.x - view.x, previous.y - view.y) < 110) return;
     clearTimeout(state.depthTimer);
+    state.depthRequest?.abort();
+    state.depthSequence++;
+    state.lastDepthView = null;
+    state.depthSamples = [];
+    renderOverlay();
     state.depthTimer = setTimeout(() => loadSoundings(view), 650);
   }
 
@@ -667,14 +660,17 @@
     const requests = samples.map(point => soundingAt(point, controller.signal).then(sounding => {
       if (sounding && sequence === state.depthSequence && !controller.signal.aborted) {
         state.depthSamples.push(sounding);
-        $("#depth-legend").textContent = `Sondes EMODnet · ${state.depthSamples.length} · mètres`;
+        $("#depth-legend").textContent = `EMODnet · ${state.depthSamples.length} estimations · m sous LAT`;
         renderOverlay();
       }
       return sounding;
     }));
     await Promise.allSettled(requests);
     if (sequence !== state.depthSequence || controller.signal.aborted) return;
-    if (!state.depthSamples.length) $("#depth-legend").textContent = "Aucune sonde reçue · vérifiez le réseau";
+    if (!state.depthSamples.length) {
+      state.lastDepthView = null;
+      $("#depth-legend").textContent = "Aucune profondeur reçue · vérifiez le réseau";
+    }
     renderOverlay();
   }
 
@@ -696,7 +692,7 @@
         "text-anchor": "middle", "dominant-baseline": "central", stroke: "#073441",
         "stroke-width": "4", "paint-order": "stroke", class: "sounding-label"
       });
-      label.textContent = `${sounding.depth.toFixed(0)} m`;
+      label.textContent = `≈${sounding.depth.toFixed(1)} m`;
       svg.appendChild(label);
     }
     if (state.measurement) {
@@ -1204,8 +1200,8 @@
       setMode("pan");
       renderAll();
     } else if (state.mode === "depth") {
-      await probeDepth(point);
       setMode("pan");
+      await probeDepth(point);
     } else if (state.mode === "measure") {
       state.measurement = { start: point, end: point };
       $("#map-message").textContent = "Origine choisie · appuyez-glissez vers la destination";

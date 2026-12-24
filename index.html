@@ -48,7 +48,7 @@
             <div><span>DISTANCE</span><strong id="measure-distance">—</strong></div>
             <button id="create-measure-point" class="button button-primary" disabled>Créer le point et guider</button>
           </div>
-          <div class="map-key"><i></i><span id="depth-legend">Sondes EMODnet · mètres</span></div>
+          <div class="map-key"><i></i><span id="depth-legend">Estimations EMODnet · m sous LAT</span></div>
           <div id="map-message" class="map-message">Déplacement libre · choisissez un outil pour ajouter un point ou un rail</div>
           <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet</div>
         </div>
@@ -133,7 +133,7 @@
           </article>
           <article class="card">
             <span class="eyebrow">FONDS CARTOGRAPHIQUES</span>
-            <p class="small muted">OpenStreetMap et OpenSeaMap fournissent un contexte et des aides à la navigation. Les sondes et contours EMODnet sont affichés sur la carte à partir d’un modèle de relief du fond, pas de mesures certifiées; couverture et résolution varient selon la zone. Elles nécessitent une connexion internet et apparaissent à partir du zoom 5.</p>
+            <p class="small muted">OpenStreetMap et OpenSeaMap fournissent un contexte et des aides à la navigation. Les valeurs EMODnet sont des moyennes approximatives du fond sous le niveau LAT, pas des sondes ponctuelles ni la profondeur actuelle : marée, obstacles et tirant d’eau ne sont pas pris en compte. Couverture et résolution varient. Connexion requise; valeurs affichées à partir du zoom 5.</p>
           </article>
         </section>
       </aside>
@@ -194,6 +194,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=dsc-nav-1" defer></script>
+    <script src="./app.js?v=emodnet-20261224-1" defer></script>
   </body>
 </html>

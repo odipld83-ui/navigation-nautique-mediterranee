@@ -18,12 +18,12 @@ Application web progressive (PWA), adaptée au tactile et à la zone Méditerran
 - Bouton « Agrandir carte » pour masquer le panneau Navigation / Mes données / Réglages, puis « Afficher panneau » pour le retrouver.
 - Sur téléphone, seuls les onglets restent visibles en bas. Le bouton « Agrandir / Réduire » ouvre un grand panneau défilant ou le replie; toucher un onglet l’ouvre également.
 - Interrogation de la couche bathymétrique EMODnet, enregistrement local IndexedDB des points, routes et traces GPS, import et export JSON.
-- Zoom tactile par pincement à deux doigts et affichage automatique des sondes EMODnet en mètres à partir du zoom 5.
+- Zoom tactile par pincement à deux doigts et affichage automatique des estimations bathymétriques EMODnet en mètres sous LAT à partir du zoom 5.
 - Coquille de l’application mise en cache pour une utilisation hors ligne après le premier chargement.
 
 ## Cartographie et limites
 
-Les fonds sont chargés en ligne à la demande : OpenStreetMap (contexte), OpenSeaMap (aides à la navigation), contours et sondes de bathymétrie EMODnet. Les sondes apparaissent automatiquement sur la carte à partir du zoom 5. La couverture, les détails et le service de consultation dépendent de ces fournisseurs. Les cartes/tuiles ne sont pas pré-téléchargées et leur disponibilité hors ligne n’est pas garantie. Les valeurs EMODnet sont des données de modèle du relief, pas des sondes hydrographiques certifiées. Les cartes marines officielles et les instruments homologués restent indispensables à la navigation.
+Les fonds sont chargés en ligne à la demande : OpenStreetMap (contexte), OpenSeaMap (aides à la navigation) et [EMODnet](https://github.com/EMODnet/Web-Service-Documentation) (relief et contours). À partir du zoom 5, l’application interroge des cellules du modèle et affiche des estimations en mètres sous le niveau LAT, pas des sondes ponctuelles ni la profondeur actuelle. Leur résolution est d’environ 125 m et elles ne tiennent pas compte de la marée, des obstacles ni du tirant d’eau. L’absence de valeur ne signifie pas que l’eau est profonde. La couverture et la disponibilité dépendent du fournisseur. Les tuiles ne sont pas pré-téléchargées et leur disponibilité hors ligne n’est pas garantie. Les cartes marines officielles et les instruments homologués restent indispensables à la navigation.
 
 Les données utilisateur sont enregistrées dans la base IndexedDB du navigateur sur l’appareil. Exportez régulièrement un fichier JSON pour en conserver une copie. L’application nécessite HTTPS pour le GPS, l’installation PWA et le service worker.
 
