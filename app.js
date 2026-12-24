@@ -6,6 +6,9 @@
   const svg = $("#overlay");
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
+  const ais = { enabled: false, socket: null, vessels: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
+  const aisPositionTypes = new Set(["PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport", "LongRangeAisBroadcastMessage"]);
+  const aisMaxAge = 10 * 60 * 1000;
   const state = {
     center: { lat: 41.4, lon: 5.2 }, zoom: 7,
     points: [], routes: [], tracks: [], zones: [], zoneDraft: [], activeTarget: null,
@@ -809,6 +812,172 @@
     return unproject({ x: center.x + x - rect.width / 2, y: center.y + y - rect.height / 2 });
   }
 
+  function aisStatus(message) {
+    $("#ais-status").textContent = message ? `${message} Ne pas utiliser pour éviter les collisions.` : "";
+    $("#ais-status").hidden = !ais.enabled;
+  }
+
+  function clearAisVessels() {
+    ais.vessels.clear();
+    if ($("#ais-dialog").open) $("#ais-dialog").close();
+    renderOverlay();
+  }
+
+  function disconnectAis() {
+    clearTimeout(ais.timer);
+    ais.timer = null;
+    clearTimeout(ais.retry);
+    ais.retry = null;
+    clearTimeout(ais.connectTimeout);
+    ais.connectTimeout = null;
+    const socket = ais.socket;
+    ais.socket = null;
+    ais.subscribed = "";
+    if (socket) socket.close();
+    clearAisVessels();
+  }
+
+  function aisViewBounds() {
+    const rect = map.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const nw = pointAtScreen(0, 0), se = pointAtScreen(rect.width, rect.height);
+    const bounds = [Math.floor(se.lat * 1000) / 1000, Math.floor(nw.lon * 1000) / 1000,
+      Math.ceil(nw.lat * 1000) / 1000, Math.ceil(se.lon * 1000) / 1000];
+    if (bounds[0] < -90 || bounds[2] > 90 || bounds[1] < -180 || bounds[3] > 180 ||
+        (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]) > 100) return null;
+    return bounds;
+  }
+
+  function scheduleAisView() {
+    if (!ais.enabled) return;
+    const bounds = aisViewBounds();
+    const key = bounds ? bounds.join(",") : "";
+    if (key === ais.desired && (ais.socket || ais.retry || ais.timer)) return;
+    clearTimeout(ais.timer);
+    ais.timer = null;
+    ais.desired = key;
+    ais.bounds = bounds;
+    if (!bounds) {
+      disconnectAis();
+      aisStatus("AIS : zoomez sur une zone de moins de 100°², sans traverser le 180e méridien.");
+      return;
+    }
+    if (!navigator.onLine) {
+      disconnectAis();
+      aisStatus("AIS indisponible hors ligne. Aucun bateau affiché.");
+      return;
+    }
+    if (key !== ais.subscribed) {
+      clearAisVessels();
+      aisStatus("AIS : actualisation de la zone… Couverture partielle.");
+    }
+    ais.timer = setTimeout(() => { ais.timer = null; connectAis(); }, 1000);
+  }
+
+  function connectAis() {
+    if (!ais.enabled || !ais.desired || !navigator.onLine) return;
+    if (ais.socket?.readyState === WebSocket.OPEN) {
+      ais.subscribed = ais.desired;
+      ais.socket.send(JSON.stringify({ type: "subscribe", bbox: [ais.bounds], snapshot: true }));
+      aisStatus("AIS connecté · stations bénévoles uniquement · couverture partielle.");
+      return;
+    }
+    if (ais.socket) return;
+    aisStatus("AIS : connexion à Open Waters…");
+    const socket = new WebSocket("wss://ais.openwaters.io/v1/stream");
+    ais.socket = socket;
+    ais.connectTimeout = setTimeout(() => {
+      if (ais.socket === socket && socket.readyState !== WebSocket.OPEN) socket.close();
+    }, 15000);
+    socket.onopen = () => {
+      if (ais.socket !== socket) return;
+      clearTimeout(ais.connectTimeout);
+      ais.connectTimeout = null;
+      connectAis();
+    };
+    socket.onmessage = event => {
+      if (ais.socket !== socket) return;
+      let data;
+      try { data = JSON.parse(event.data); }
+      catch {
+        aisStatus("AIS : réponse illisible ; nouvelle tentative prévue.");
+        socket.close();
+        return;
+      }
+      if (data.type === "error") {
+        aisStatus("AIS : abonnement refusé par le fournisseur ; nouvelle tentative prévue.");
+        socket.close();
+        return;
+      }
+      if (data.type !== "event" || ais.desired !== ais.subscribed || !aisPositionTypes.has(data.msg_type) ||
+          typeof data.source !== "string" || !data.source.startsWith("station:")) return;
+      const mmsi = String(data.mmsi), time = Date.parse(data.time);
+      if (!/^\d{9}$/.test(mmsi) || !Number.isFinite(data.lat) || !Number.isFinite(data.lon) ||
+          !Number.isFinite(time) || time > Date.now() + 30000 || Date.now() - time > aisMaxAge ||
+          data.lat < ais.bounds[0] || data.lat > ais.bounds[2] || data.lon < ais.bounds[1] || data.lon > ais.bounds[3]) return;
+      const previous = ais.vessels.get(mmsi);
+      if (previous && previous.time >= time) return;
+      if (!previous && ais.vessels.size >= 500) {
+        aisStatus("AIS : affichage limité à 500 bateaux · couverture partielle.");
+        return;
+      }
+      ais.vessels.set(mmsi, { mmsi, lat: data.lat, lon: data.lon, time, source: data.source });
+      renderOverlay();
+    };
+    socket.onerror = () => {
+      if (ais.socket === socket) {
+        aisStatus("AIS : connexion impossible ; nouvelle tentative prévue.");
+        socket.close();
+      }
+    };
+    socket.onclose = () => {
+      if (ais.socket !== socket) return;
+      clearTimeout(ais.connectTimeout);
+      ais.connectTimeout = null;
+      ais.socket = null;
+      ais.subscribed = "";
+      clearAisVessels();
+      if (ais.enabled && navigator.onLine) {
+        aisStatus("AIS déconnecté · positions retirées · nouvel essai prévu.");
+        ais.retry = setTimeout(() => { ais.retry = null; scheduleAisView(); }, 15000);
+      }
+    };
+  }
+
+  function toggleAis() {
+    ais.enabled = !ais.enabled;
+    $("#ais-button").classList.toggle("active", ais.enabled);
+    $("#ais-button").setAttribute("aria-pressed", String(ais.enabled));
+    $("#ais-credit").hidden = !ais.enabled;
+    clearTimeout(ais.timer);
+    clearInterval(ais.expiry);
+    if (!ais.enabled) {
+      ais.desired = "";
+      disconnectAis();
+      aisStatus("");
+      return;
+    }
+    ais.expiry = setInterval(() => {
+      let changed = false;
+      for (const [id, vessel] of ais.vessels) {
+        if (Date.now() - vessel.time > aisMaxAge) { ais.vessels.delete(id); changed = true; }
+      }
+      if (changed) {
+        if ($("#ais-dialog").open) $("#ais-dialog").close();
+        renderOverlay();
+      }
+    }, 30000);
+    scheduleAisView();
+  }
+
+  function showAisVessel(id) {
+    const vessel = ais.vessels.get(id);
+    if (!vessel || Date.now() - vessel.time > aisMaxAge) return;
+    $("#ais-vessel-title").textContent = `MMSI ${vessel.mmsi}`;
+    $("#ais-vessel-details").textContent = `${formatCoordinate(vessel.lat, true)} · ${formatCoordinate(vessel.lon, false)}\nSignalement : ${new Date(vessel.time).toLocaleString("fr-FR")}`;
+    if (!$("#ais-dialog").open) $("#ais-dialog").showModal();
+  }
+
   function tileUrl(z, x, y) {
     const max = 2 ** z;
     if (y < 0 || y >= max) return null;
@@ -874,6 +1043,7 @@
     tileLayer.replaceChildren(frag);
     renderOverlay();
     scheduleSoundings();
+    scheduleAisView();
   }
 
   async function soundingAt(point, signal) {
@@ -1035,6 +1205,20 @@
       const label = svgElement("text", { x: middle.x + 7, y: middle.y - 7, fill: "#073c45", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke" });
       label.textContent = `${route.name} · ${route.bearing.toFixed(0)}° · ${dualDistanceLabel(route.length)}`;
       svg.appendChild(label);
+    }
+    if (ais.enabled) {
+      for (const vessel of ais.vessels.values()) {
+        if (Date.now() - vessel.time > aisMaxAge) continue;
+        const pos = screenPosition(vessel);
+        if (pos.x < -10 || pos.y < -10 || pos.x > rect.width + 10 || pos.y > rect.height + 10) continue;
+        const marker = svgElement("g", { class: "interactive ais-marker", "data-type": "ais", "data-id": vessel.mmsi, transform: `translate(${pos.x} ${pos.y})` });
+        marker.appendChild(svgElement("circle", { r: "16", fill: "transparent" }));
+        marker.appendChild(svgElement("circle", { r: "8", fill: "#d67a00", stroke: "#fff", "stroke-width": "2" }));
+        const title = svgElement("title");
+        title.textContent = `AIS MMSI ${vessel.mmsi}`;
+        marker.appendChild(title);
+        svg.appendChild(marker);
+      }
     }
     if (settings.wrecks && state.zoom >= 9) {
       const saved = new Set(state.points.map(point => point.id));
@@ -1858,6 +2042,10 @@
       if (wreck) showWreck(wreck);
       return;
     }
+    if (drag.type === "ais") {
+      showAisVessel(drag.id);
+      return;
+    }
     if (drag.type === "zone") {
       const zone = state.zones.find(item => item.id === drag.id);
       if (zone) editZone(zone);
@@ -2282,6 +2470,8 @@
     });
     $("#edit-form").addEventListener("submit", saveDialog);
     $("#delete-item").addEventListener("click", deleteDialogItem);
+    $("#ais-button").addEventListener("click", toggleAis);
+    $("#ais-dialog-close").addEventListener("click", () => $("#ais-dialog").close());
     $("#route-from-point").addEventListener("click", startRouteFromPoint);
     $("#route-from-point-form").addEventListener("submit", saveRouteFromPoint);
     for (const id of ["route-from-point-close", "route-from-point-cancel"]) {
@@ -2323,10 +2513,15 @@
     window.addEventListener("online", () => {
       document.body.classList.add("online");
       scheduleCloudSync();
+      scheduleAisView();
     });
     window.addEventListener("offline", () => {
       document.body.classList.remove("online");
       if (state.account) setSyncStatus(state.account.id, state.sessionId, "Hors ligne · modifications conservées sur cet appareil.");
+      if (ais.enabled) {
+        disconnectAis();
+        aisStatus("AIS indisponible hors ligne. Aucun bateau affiché.");
+      }
     });
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload());

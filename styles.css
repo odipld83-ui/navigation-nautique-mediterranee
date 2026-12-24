@@ -5,6 +5,10 @@
 @media(max-width:600px){.measure-readout{top:64px;left:58px;right:10px;gap:8px;padding:8px}.measure-readout>div strong{font-size:12px}.measure-readout .button{font-size:9px;padding:8px}.map-tools{bottom:78px}}
 .route-coordinates-heading{margin:13px 0 8px}
 #route-from-point-dialog select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #2b4b55;border-radius:7px;background:#0a202a;color:var(--text);font:12px Manrope,system-ui,sans-serif}
+.ais-status{position:absolute;top:62px;left:65px;z-index:2;max-width:min(420px,calc(100% - 135px));padding:6px 9px;border-radius:7px;background:#0b2934ed;color:#fff;font-size:10px;line-height:1.4;pointer-events:none}
+#ais-vessel-details{white-space:pre-line}
+@media(max-width:850px){.ais-status{top:10px;left:58px;max-width:calc(100% - 170px)}}
+dialog a{color:var(--aqua)}
 .guidance-dialog{width:min(540px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 .guidance-header{display:flex;justify-content:space-between;align-items:flex-start}
 .guidance-header h2{margin:5px 0 0;font-size:20px}

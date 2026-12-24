@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=rail-point-1">
+    <link rel="stylesheet" href="./styles.css?v=ais-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -45,7 +45,9 @@
             <button id="zone-button" class="tool-button" title="Créer une zone avec plusieurs sommets">⬡ Zone</button>
             <button id="depth-button" class="tool-button" title="Touchez la carte pour interroger la bathymétrie">⌕ Profondeur</button>
             <button id="simulate-button" class="tool-button" title="Touchez la carte pour simuler le GPS">▷ Simuler</button>
+            <button id="ais-button" type="button" class="tool-button" aria-pressed="false" title="Afficher les positions AIS en ligne">◈ AIS</button>
           </div>
+          <div id="ais-status" class="ais-status" role="status" hidden></div>
           <div id="zone-controls" class="zone-controls hidden">
             <span id="zone-count" aria-live="polite">0 sommet</span>
             <button id="zone-undo" type="button" class="button button-secondary" disabled>Annuler dernier</button>
@@ -59,7 +61,7 @@
           </div>
           <div class="map-key"><i></i><span id="depth-legend">Estimations EMODnet · m sous LAT</span></div>
           <div id="map-message" class="map-message">Déplacement libre · choisissez un outil pour ajouter un point ou un rail</div>
-          <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet</div>
+          <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet<span id="ais-credit" hidden> · AIS : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters bénévoles</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a></span></div>
         </div>
         <div id="bottom-readout" class="bottom-readout">
           <div class="readout-position"><span class="readout-label">POSITION</span><strong id="position-readout">—</strong></div>
@@ -221,6 +223,12 @@
               <p>« Boussole » ouvre le même écran sans lancer le guidage. Autorisez l’orientation du téléphone si demandé : sans boussole disponible, la rose reste nord-haut et la flèche indique la direction du point par rapport au nord. « Arrêter le guidage » le termine ; « Effacer » dans Navigation retire la destination.</p>
             </details>
             <details>
+              <summary>Positions AIS des bateaux</summary>
+              <p>Touchez « AIS » dans les outils de la carte pour afficher les positions fournies par Open Waters, puis touchez un symbole pour voir son MMSI et l’heure du signalement. L’activation transmet la zone affichée à Open Waters. Touchez de nouveau « AIS » pour arrêter. Un zoom plus rapproché peut être nécessaire.</p>
+              <p>Cette fonction expérimentale nécessite Internet. La couverture des récepteurs bénévoles est partielle ; des messages peuvent manquer ou être retardés. Les positions trop anciennes sont retirées. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
+              <p>Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>. L’accès anonyme est destiné à un usage personnel ; consultez les <a href="https://openwaters.io/terms/" target="_blank" rel="noopener noreferrer">conditions du fournisseur</a>.</p>
+            </details>
+            <details>
               <summary>Profondeurs et cartes</summary>
               <p>Les fonds OpenStreetMap, aides OpenSeaMap et estimations EMODnet se chargent en ligne. Les valeurs estimées apparaissent à partir du zoom 5. Choisissez « Profondeur », puis touchez la carte pour demander une estimation à cet endroit.</p>
               <p>Les valeurs EMODnet représentent un modèle moyen sous le niveau LAT, et non la profondeur actuelle ou une sonde précise. La marée, les obstacles et le tirant d’eau ne sont pas pris en compte. Une absence de valeur ne signifie pas une eau profonde.</p>
@@ -276,6 +284,12 @@
         </div>
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
       </form>
+    </dialog>
+    <dialog id="ais-dialog">
+      <div class="dialog-heading"><div><span class="eyebrow">POSITION AIS NON CERTIFIÉE</span><h2 id="ais-vessel-title">Bateau</h2></div><button id="ais-dialog-close" type="button" class="close-button" aria-label="Fermer">×</button></div>
+      <p id="ais-vessel-details"></p>
+      <p class="small muted">Heure du signalement selon le fournisseur, susceptible d’être retardée. Position et couverture non garanties : ne pas utiliser pour éviter les collisions.</p>
+      <p class="small muted">Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, base des récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>.</p>
     </dialog>
     <dialog id="route-from-point-dialog">
       <form id="route-from-point-form">
@@ -347,6 +361,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=rail-point-1" defer></script>
+    <script src="./app.js?v=ais-1" defer></script>
   </body>
 </html>
