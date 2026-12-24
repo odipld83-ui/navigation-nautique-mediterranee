@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=accounts-depth-20261224-1">
+    <link rel="stylesheet" href="./styles.css?v=position-network-20261224-1">
     <title>Cap Méditerranée — Navigation nautique</title>
   </head>
   <body>
@@ -17,7 +17,7 @@
         <span><strong>CAP MÉDITERRANÉE</strong><small>Navigation &amp; bathymétrie</small></span>
       </a>
       <div class="top-actions">
-        <span id="gps-status" class="status-pill"><i></i> GPS inactif</span>
+        <span id="gps-status" class="status-pill"><i></i> Position inactive</span>
         <button id="account-button" class="button button-secondary">Connexion</button>
         <button id="gps-button" class="button button-primary">◎ Ma position</button>
         <button id="offline-button" class="icon-button" title="État hors ligne" aria-label="État hors ligne">⌁</button>
@@ -124,7 +124,7 @@
             </label>
             <label class="check-row"><input id="seamark-toggle" type="checkbox" checked> Aides à la navigation</label>
             <label class="check-row"><input id="keep-screen" type="checkbox"> Garder l’écran allumé</label>
-            <p class="small muted">Le GPS nécessite une connexion HTTPS, l’autorisation de localisation et, sur certains appareils, le réglage de précision maximale.</p>
+            <p class="small muted">La position demande l’autorisation du navigateur et fonctionne en HTTPS. L’application lance une demande haute précision et une demande basse précision; le téléphone peut utiliser GPS, Wi-Fi ou réseau cellulaire selon disponibilité, puis conserve la position la plus précise. Le navigateur ne révèle pas toujours la source exacte.</p>
             <p class="small muted">Les cartes en ligne sont chargées à la demande. Hors connexion, l’application, vos données et le GPS restent disponibles; les fonds de carte déjà consultés ne sont pas garantis hors ligne.</p>
           </article>
           <article class="card">
@@ -190,6 +190,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=accounts-depth-20261224-1" defer></script>
+    <script src="./app.js?v=position-network-20261224-1" defer></script>
   </body>
 </html>

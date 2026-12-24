@@ -14,7 +14,8 @@
     heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
     trackPoints: [], drag: null, pinch: null, pointers: new Map(), depthSamples: [],
     depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
-    db: null, dbName: "cap-mediterranee-guest", watchId: null,
+    db: null, dbName: "cap-mediterranee-guest", watchId: null, networkWatchId: null,
+    locationCandidates: { gps: null, network: null }, locationErrors: { gps: null, network: null },
     account: null, authSession: null, sessions: [], sessionId: null,
     authMode: "login", syncTimer: null
   };
@@ -1172,9 +1173,8 @@
     if (state.mode === "point") await createPoint(point);
     else if (state.mode === "simulate") {
       state.simulated = point;
-      state.position = { ...point, speed: 0, heading: null };
-      state.watchId !== null && navigator.geolocation?.clearWatch(state.watchId);
-      state.watchId = null;
+      stopLocationWatch();
+      state.position = { ...point, speed: 0, heading: null, accuracy: null, source: "simulation", timestamp: Date.now() };
       $("#gps-status").classList.add("on");
       $("#gps-status").innerHTML = "<i></i> GPS simulé";
       setMode("pan");
@@ -1202,46 +1202,112 @@
     updateTiles();
   }
 
+  function stopLocationWatch() {
+    for (const id of [state.watchId, state.networkWatchId]) {
+      if (id !== null) navigator.geolocation?.clearWatch(id);
+    }
+    state.watchId = null;
+    state.networkWatchId = null;
+    state.locationCandidates = { gps: null, network: null };
+  }
+
+  function updateLocationStatus(position = state.position) {
+    if (!position || position.source === "simulation") return;
+    const source = position.source === "network" ? "Réseau / basse précision" : "GPS / haute précision";
+    const accuracy = Number.isFinite(position.accuracy) ? ` · ±${Math.round(position.accuracy)} m` : "";
+    $("#gps-status").innerHTML = `<i></i> ${source}${accuracy}`;
+    $("#gps-status").classList.add("on");
+    $("#gps-button").textContent = "◎ Position active";
+  }
+
+  function handleLocationError(source, error) {
+    state.locationErrors[source] = error;
+    if (error.code === 1) {
+      if (source === "gps") state.watchId = null;
+      else state.networkWatchId = null;
+      state.locationCandidates[source] = null;
+    }
+    if (state.position && state.position.source !== "simulation") {
+      updateLocationStatus();
+      return;
+    }
+    if (state.watchId !== null || state.networkWatchId !== null) {
+      $("#gps-status").innerHTML = "<i></i> Recherche GPS / réseau…";
+      return;
+    }
+    const message = error.code === 1 ? "Accès à la position refusé" : "Position indisponible";
+    $("#gps-status").innerHTML = `<i></i> ${message}`;
+    $("#gps-status").classList.remove("on");
+    $("#gps-button").textContent = "◎ Ma position";
+  }
+
+  function handleLocationUpdate(position, source) {
+    const coords = position.coords;
+    state.locationErrors[source] = null;
+    state.locationCandidates[source] = {
+      lat: coords.latitude, lon: coords.longitude, speed: coords.speed, heading: coords.heading,
+      accuracy: Number.isFinite(coords.accuracy) ? coords.accuracy : Infinity,
+      timestamp: position.timestamp || Date.now(), source
+    };
+    const cutoff = Date.now() - 30000;
+    const candidates = Object.values(state.locationCandidates)
+      .filter(candidate => candidate && candidate.timestamp >= cutoff)
+      .sort((a, b) => a.accuracy - b.accuracy);
+    const best = candidates[0];
+    if (!best) return;
+    const current = { ...best };
+    const previous = state.position;
+    if (current.speed == null && previous?.source === current.source) {
+      const elapsed = (current.timestamp - (previous.timestamp || current.timestamp)) / 1000;
+      if (elapsed > 0) current.speed = distanceMeters(previous, current) / elapsed;
+    }
+    state.position = current;
+    state.simulated = null;
+    if (current.heading != null) state.heading = current.heading;
+    const lastSample = state.motionSamples.at(-1);
+    if (!lastSample || current.timestamp > lastSample.timestamp) {
+      state.motionSamples.push({ lat: current.lat, lon: current.lon, timestamp: current.timestamp });
+      state.motionSamples = state.motionSamples.filter(sample => sample.timestamp >= current.timestamp - 30000);
+    }
+    if (state.tracking) {
+      const last = state.trackPoints[state.trackPoints.length - 1];
+      if (!last || current.timestamp - last.timestamp > 1000) {
+        state.trackPoints.push({ lat: current.lat, lon: current.lon, timestamp: current.timestamp });
+      }
+      $("#save-track-button").disabled = state.trackPoints.length < 2;
+    }
+    updateLocationStatus(current);
+    updateDrift();
+    renderAll();
+  }
+
   function enableGps() {
     if (!navigator.geolocation) {
-      $("#gps-status").innerHTML = "<i></i> GPS indisponible";
+      $("#gps-status").innerHTML = "<i></i> Position indisponible";
       return;
     }
-    if (state.watchId !== null) {
-      navigator.geolocation.clearWatch(state.watchId);
-      state.watchId = null;
+    if (state.watchId !== null || state.networkWatchId !== null) {
+      stopLocationWatch();
       state.simulated = null;
-      $("#gps-status").innerHTML = "<i></i> GPS inactif";
+      $("#gps-status").innerHTML = "<i></i> Position inactive";
       $("#gps-status").classList.remove("on");
+      $("#gps-button").textContent = "◎ Ma position";
       return;
     }
-    $("#gps-status").innerHTML = "<i></i> Recherche GPS…";
-    state.watchId = navigator.geolocation.watchPosition(position => {
-      const coords = position.coords, current = { lat: coords.latitude, lon: coords.longitude, speed: coords.speed, heading: coords.heading };
-      if (current.speed == null && state.position) {
-        const elapsed = (position.timestamp - (state.position.timestamp || position.timestamp)) / 1000;
-        if (elapsed > 0) current.speed = distanceMeters(state.position, current) / elapsed;
-      }
-      current.timestamp = position.timestamp;
-      state.position = current;
-      if (current.heading != null) state.heading = current.heading;
-      state.motionSamples.push({ lat: current.lat, lon: current.lon, timestamp: position.timestamp });
-      state.motionSamples = state.motionSamples.filter(sample => sample.timestamp >= position.timestamp - 30000);
-      if (state.tracking) {
-        const last = state.trackPoints[state.trackPoints.length - 1];
-        if (!last || position.timestamp - last.timestamp > 1000) state.trackPoints.push({ lat: current.lat, lon: current.lon, timestamp: position.timestamp });
-        $("#save-track-button").disabled = state.trackPoints.length < 2;
-      }
-      $("#gps-status").innerHTML = "<i></i> GPS actif";
-      $("#gps-status").classList.add("on");
-      $("#gps-button").textContent = "◎ GPS actif";
-      updateDrift();
-      renderAll();
-    }, error => {
-      state.watchId = null;
-      $("#gps-status").innerHTML = `<i></i> ${error.code === 1 ? "Accès refusé" : "GPS indisponible"}`;
-      $("#gps-status").classList.remove("on");
-    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+    state.position = null;
+    state.locationCandidates = { gps: null, network: null };
+    state.locationErrors = { gps: null, network: null };
+    $("#gps-status").innerHTML = "<i></i> Recherche GPS / réseau…";
+    state.watchId = navigator.geolocation.watchPosition(
+      position => handleLocationUpdate(position, "gps"),
+      error => handleLocationError("gps", error),
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+    );
+    state.networkWatchId = navigator.geolocation.watchPosition(
+      position => handleLocationUpdate(position, "network"),
+      error => handleLocationError("network", error),
+      { enableHighAccuracy: false, maximumAge: 30000, timeout: 20000 }
+    );
   }
 
   function updateDrift() {
