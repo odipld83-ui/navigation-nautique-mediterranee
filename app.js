@@ -574,7 +574,7 @@
 
   function sessionBeingEdited(owner, sessionId) {
     return state.account?.id === owner && state.sessionId === sessionId &&
-      (!!state.drag || $("#edit-dialog").open || $("#zone-dialog").open);
+      (!!state.drag || $("#edit-dialog").open || $("#zone-dialog").open || $("#route-from-point-dialog").open);
   }
 
   function ensureSyncReady(owner, sessionId) {
@@ -1530,6 +1530,53 @@
     $("#edit-dialog").showModal();
   }
 
+  function startRouteFromPoint() {
+    const point = state.points.find(item => item.id === $("#edit-dialog").dataset.id);
+    if (!point) return;
+    const dialog = $("#route-from-point-dialog");
+    dialog.dataset.pointId = point.id;
+    dialog.dataset.sessionId = state.sessionId;
+    dialog.dataset.dbName = state.dbName;
+    $("#route-from-point-origin").textContent = `Départ : ${point.name} · ${formatCoordinate(point.lat, true)} · ${formatCoordinate(point.lon, false)} (coordonnées enregistrées)`;
+    $("#new-route-name").value = `Rail ${state.routes.length + 1}`;
+    $("#new-route-bearing").value = "";
+    $("#new-route-length").value = "";
+    $("#new-route-unit").value = settings.unit === "m" ? "m" : "nm";
+    $("#route-from-point-error").textContent = "";
+    $("#edit-dialog").close();
+    dialog.showModal();
+  }
+
+  async function saveRouteFromPoint(event) {
+    event.preventDefault();
+    const dialog = $("#route-from-point-dialog"), error = $("#route-from-point-error");
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      if (state.sessionId !== dialog.dataset.sessionId || state.dbName !== dialog.dataset.dbName) throw new Error("La session a changé. Recommencez depuis le point.");
+      const point = state.points.find(item => item.id === dialog.dataset.pointId);
+      if (!point) throw new Error("Le point de départ n’existe plus.");
+      const bearing = Number($("#new-route-bearing").value), distance = Number($("#new-route-length").value);
+      const length = distance * ($("#new-route-unit").value === "nm" ? 1852 : 1);
+      const name = $("#new-route-name").value.trim();
+      if (!name || !Number.isFinite(bearing) || bearing < 0 || bearing >= 360 || !Number.isFinite(length) || length <= 0 || length >= Math.PI * 6371008.8) {
+        throw new Error("Indiquez un nom, un cap entre 0 et moins de 360° et une longueur valide inférieure à 20 015 km.");
+      }
+      const start = { lat: point.lat, lon: point.lon };
+      const route = { id: uid(), name, start, end: destination(start, bearing, length), bearing, length };
+      await saveRecord("routes", route);
+      if (state.sessionId === dialog.dataset.sessionId && state.dbName === dialog.dataset.dbName) {
+        state.routes.push(route);
+        renderAll();
+      }
+      dialog.close();
+    } catch (reason) {
+      error.textContent = reason.message || "Impossible d’enregistrer le rail.";
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function removePoint(id) {
     state.points = state.points.filter(point => point.id !== id);
     await deleteRecord("points", id);
@@ -2235,6 +2282,11 @@
     });
     $("#edit-form").addEventListener("submit", saveDialog);
     $("#delete-item").addEventListener("click", deleteDialogItem);
+    $("#route-from-point").addEventListener("click", startRouteFromPoint);
+    $("#route-from-point-form").addEventListener("submit", saveRouteFromPoint);
+    for (const id of ["route-from-point-close", "route-from-point-cancel"]) {
+      $(`#${id}`).addEventListener("click", () => $("#route-from-point-dialog").close());
+    }
     setMode("pan");
     setBottomPanelCollapsed(localStorage.getItem("bottom-panel-collapsed") === "true");
     setSidePanelCollapsed(localStorage.getItem("side-panel-collapsed") === "true");

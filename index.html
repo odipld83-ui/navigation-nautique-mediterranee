@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=sync-1">
+    <link rel="stylesheet" href="./styles.css?v=rail-point-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -212,6 +212,7 @@
             <details>
               <summary>Créer et modifier un rail</summary>
               <p>Choisissez « Rail », puis touchez le départ et l’arrivée. Nommez le rail et enregistrez. Dans « Navigation », « Éditer » permet de modifier son cap, sa longueur en milles nautiques ou les coordonnées de ses deux extrémités. Si vous modifiez les coordonnées, elles déterminent le cap et la longueur.</p>
+              <p>Pour partir d’un point enregistré, dans « Mes données », touchez « Éditer » sur ce point puis « Créer un rail depuis ce point ». Saisissez le cap vrai et la longueur en milles nautiques ou en mètres. L’origine reprend les coordonnées enregistrées du point ; le rail reste indépendant si le point est déplacé ensuite.</p>
               <p>Sur la carte, faites glisser un cercle à une extrémité pour déplacer celle-ci. « Masquer / Afficher » dans la liste des rails le cache sans le supprimer ; la fenêtre d’édition propose aussi « Supprimer ».</p>
             </details>
             <details>
@@ -263,6 +264,7 @@
           <a id="point-source" class="wreck-source hidden" target="_blank" rel="noopener noreferrer">Consulter la source de l’épave ↗</a>
           <a id="point-info" class="wreck-source hidden" target="_blank" rel="noopener noreferrer">Informations sur l’épave ↗</a>
           <p id="point-position-note" class="small muted"></p>
+          <button type="button" id="route-from-point" class="button button-secondary full-width">Créer un rail depuis ce point</button>
         </div>
         <div id="route-fields" class="hidden">
           <label>Nom du rail<input id="route-name" maxlength="40" required></label>
@@ -273,6 +275,17 @@
           <div class="coordinate-fields"><label>Latitude<input id="route-end-lat" inputmode="decimal" required></label><label>Longitude<input id="route-end-lon" inputmode="decimal" required></label></div>
         </div>
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
+      </form>
+    </dialog>
+    <dialog id="route-from-point-dialog">
+      <form id="route-from-point-form">
+        <div class="dialog-heading"><div><span class="eyebrow">DÉPART D’UN POINT</span><h2>Créer un rail</h2></div><button type="button" id="route-from-point-close" class="close-button" aria-label="Fermer">×</button></div>
+        <p id="route-from-point-origin" class="small muted"></p>
+        <label>Nom du rail<input id="new-route-name" maxlength="40" required></label>
+        <div class="coordinate-fields"><label>Cap vrai (°)<input id="new-route-bearing" type="number" min="0" max="359.999999" step="any" required inputmode="decimal"></label><label>Longueur<input id="new-route-length" type="number" min="0.000001" step="any" required inputmode="decimal"></label></div>
+        <label>Unité<select id="new-route-unit"><option value="nm">Milles nautiques (NQ)</option><option value="m">Mètres (m)</option></select></label>
+        <p id="route-from-point-error" class="zone-error" role="alert"></p>
+        <div class="dialog-actions"><span></span><button type="button" id="route-from-point-cancel" class="button button-secondary">Annuler</button><button type="submit" class="button button-primary">Créer le rail</button></div>
       </form>
     </dialog>
     <dialog id="zone-dialog">
@@ -334,6 +347,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=sync-1" defer></script>
+    <script src="./app.js?v=rail-point-1" defer></script>
   </body>
 </html>
