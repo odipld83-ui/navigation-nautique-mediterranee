@@ -564,7 +564,7 @@
           depth.draggable = false;
           depth.style.left = tile.style.left;
           depth.style.top = tile.style.top;
-          depth.style.opacity = "0.65";
+          depth.style.opacity = "0.35";
           depth.src = emodnetUrl(z, x, y);
           frag.appendChild(depth);
         }
