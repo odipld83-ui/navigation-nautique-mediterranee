@@ -1427,7 +1427,7 @@
     button.setAttribute("aria-expanded", String(!collapsed));
     button.setAttribute("aria-label", collapsed ? "Agrandir la barre d’informations" : "Réduire la barre d’informations");
     button.title = collapsed ? "Agrandir la barre d’informations" : "Réduire la barre d’informations";
-    button.textContent = collapsed ? "⌃" : "⌄";
+    button.textContent = collapsed ? "⌃ Infos" : "⌄ Réduire";
     localStorage.setItem("bottom-panel-collapsed", String(collapsed));
   }
 
