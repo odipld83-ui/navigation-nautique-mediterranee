@@ -6,7 +6,7 @@
   const svg = $("#overlay");
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
-  const ais = { enabled: false, socket: null, vessels: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
+  const ais = { enabled: false, socket: null, vessels: new Map(), names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
   const aisPositionTypes = new Set(["PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport", "LongRangeAisBroadcastMessage"]);
   const aisMaxAge = 10 * 60 * 1000;
   const state = {
@@ -819,6 +819,7 @@
 
   function clearAisVessels() {
     ais.vessels.clear();
+    ais.names.clear();
     if ($("#ais-dialog").open) $("#ais-dialog").close();
     renderOverlay();
   }
@@ -909,11 +910,26 @@
         socket.close();
         return;
       }
-      if (data.type !== "event" || ais.desired !== ais.subscribed || !aisPositionTypes.has(data.msg_type) ||
+      if (data.type !== "event" || ais.desired !== ais.subscribed ||
           typeof data.source !== "string" || !data.source.startsWith("station:")) return;
       const mmsi = String(data.mmsi), time = Date.parse(data.time);
-      if (!/^\d{9}$/.test(mmsi) || !Number.isFinite(data.lat) || !Number.isFinite(data.lon) ||
-          !Number.isFinite(time) || time > Date.now() + 30000 || Date.now() - time > aisMaxAge ||
+      if (!/^\d{9}$/.test(mmsi) || !Number.isFinite(time) || time > Date.now() + 30000) return;
+      if (data.msg_type === "ShipStaticData" || data.msg_type === "StaticDataReport") {
+        const payload = data.message?.[data.msg_type] || data.message;
+        const rawName = data.msg_type === "ShipStaticData" ? payload?.Name : payload?.ReportA?.Name;
+        const name = typeof rawName === "string" ? rawName.replace(/[\x00-\x1f\x7f]/g, "").replace(/[@ ]+$/g, "").trim().slice(0, 100) : "";
+        const previous = ais.names.get(mmsi);
+        if (name && (!previous || time > previous.time) && (previous || ais.names.size < 1000)) {
+          ais.names.set(mmsi, { name, time });
+          if (ais.vessels.has(mmsi)) {
+            if ($("#ais-dialog").open && $("#ais-dialog").dataset.mmsi === mmsi) showAisVessel(mmsi);
+            renderOverlay();
+          }
+        }
+        return;
+      }
+      if (!aisPositionTypes.has(data.msg_type) || !Number.isFinite(data.lat) || !Number.isFinite(data.lon) ||
+          Date.now() - time > aisMaxAge ||
           data.lat < ais.bounds[0] || data.lat > ais.bounds[2] || data.lon < ais.bounds[1] || data.lon > ais.bounds[3]) return;
       const previous = ais.vessels.get(mmsi);
       if (previous && previous.time >= time) return;
@@ -922,6 +938,7 @@
         return;
       }
       ais.vessels.set(mmsi, { mmsi, lat: data.lat, lon: data.lon, time, source: data.source });
+      if ($("#ais-dialog").open && $("#ais-dialog").dataset.mmsi === mmsi) showAisVessel(mmsi);
       renderOverlay();
     };
     socket.onerror = () => {
@@ -973,8 +990,9 @@
   function showAisVessel(id) {
     const vessel = ais.vessels.get(id);
     if (!vessel || Date.now() - vessel.time > aisMaxAge) return;
-    $("#ais-vessel-title").textContent = `MMSI ${vessel.mmsi}`;
-    $("#ais-vessel-details").textContent = `${formatCoordinate(vessel.lat, true)} · ${formatCoordinate(vessel.lon, false)}\nSignalement : ${new Date(vessel.time).toLocaleString("fr-FR")}`;
+    $("#ais-dialog").dataset.mmsi = id;
+    $("#ais-vessel-title").textContent = ais.names.get(id)?.name || "Nom indisponible";
+    $("#ais-vessel-details").textContent = `MMSI ${vessel.mmsi}\n${formatCoordinate(vessel.lat, true)} · ${formatCoordinate(vessel.lon, false)}\nSignalement : ${new Date(vessel.time).toLocaleString("fr-FR")}`;
     if (!$("#ais-dialog").open) $("#ais-dialog").showModal();
   }
 
@@ -1213,9 +1231,9 @@
         if (pos.x < -10 || pos.y < -10 || pos.x > rect.width + 10 || pos.y > rect.height + 10) continue;
         const marker = svgElement("g", { class: "interactive ais-marker", "data-type": "ais", "data-id": vessel.mmsi, transform: `translate(${pos.x} ${pos.y})` });
         marker.appendChild(svgElement("circle", { r: "16", fill: "transparent" }));
-        marker.appendChild(svgElement("circle", { r: "8", fill: "#d67a00", stroke: "#fff", "stroke-width": "2" }));
+        marker.appendChild(svgElement("path", { d: "M0,-10 L9,8 L-9,8 Z", fill: "#1859d1", stroke: "#fff", "stroke-width": "2" }));
         const title = svgElement("title");
-        title.textContent = `AIS MMSI ${vessel.mmsi}`;
+        title.textContent = `${ais.names.get(vessel.mmsi)?.name || "Nom indisponible"} · MMSI ${vessel.mmsi}`;
         marker.appendChild(title);
         svg.appendChild(marker);
       }

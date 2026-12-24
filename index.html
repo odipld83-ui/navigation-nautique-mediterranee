@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=ais-1">
+    <link rel="stylesheet" href="./styles.css?v=ais-2">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -224,8 +224,8 @@
             </details>
             <details>
               <summary>Positions AIS des bateaux</summary>
-              <p>Touchez « AIS » dans les outils de la carte pour afficher les positions fournies par Open Waters, puis touchez un symbole pour voir son MMSI et l’heure du signalement. L’activation transmet la zone affichée à Open Waters. Touchez de nouveau « AIS » pour arrêter. Un zoom plus rapproché peut être nécessaire.</p>
-              <p>Cette fonction expérimentale nécessite Internet. La couverture des récepteurs bénévoles est partielle ; des messages peuvent manquer ou être retardés. Les positions trop anciennes sont retirées. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
+              <p>Touchez « AIS » dans les outils de la carte pour afficher les positions fournies par Open Waters, puis touchez un triangle bleu pour voir le nom du bateau lorsqu’il est disponible, son MMSI et l’heure du signalement. Le nom peut arriver plus tard ou rester indisponible. L’activation transmet la zone affichée à Open Waters. Touchez de nouveau « AIS » pour arrêter. Un zoom plus rapproché peut être nécessaire.</p>
+              <p>Cette fonction expérimentale nécessite Internet. Le triangle n’indique pas le cap du bateau. La couverture des récepteurs bénévoles est partielle ; des messages peuvent manquer ou être retardés. Les positions trop anciennes sont retirées. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
               <p>Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>. L’accès anonyme est destiné à un usage personnel ; consultez les <a href="https://openwaters.io/terms/" target="_blank" rel="noopener noreferrer">conditions du fournisseur</a>.</p>
             </details>
             <details>
@@ -288,7 +288,7 @@
     <dialog id="ais-dialog">
       <div class="dialog-heading"><div><span class="eyebrow">POSITION AIS NON CERTIFIÉE</span><h2 id="ais-vessel-title">Bateau</h2></div><button id="ais-dialog-close" type="button" class="close-button" aria-label="Fermer">×</button></div>
       <p id="ais-vessel-details"></p>
-      <p class="small muted">Heure du signalement selon le fournisseur, susceptible d’être retardée. Position et couverture non garanties : ne pas utiliser pour éviter les collisions.</p>
+      <p class="small muted">Le triangle n’indique pas le cap. Heure du signalement selon le fournisseur, susceptible d’être retardée. Position et couverture non garanties : ne pas utiliser pour éviter les collisions.</p>
       <p class="small muted">Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, base des récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>.</p>
     </dialog>
     <dialog id="route-from-point-dialog">
@@ -361,6 +361,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=ais-1" defer></script>
+    <script src="./app.js?v=ais-2" defer></script>
   </body>
 </html>
