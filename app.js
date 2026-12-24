@@ -520,6 +520,7 @@
   function setMode(mode) {
     state.mode = mode;
     state.routeStart = null;
+    $("#pan-button").classList.toggle("active", mode === "pan");
     $("#add-point-button").classList.toggle("active", mode === "point");
     $("#route-button").classList.toggle("active", mode === "route");
     $("#depth-button").classList.toggle("active", mode === "depth");
@@ -841,6 +842,7 @@
       updateTiles();
     });
     $("#add-point-button").addEventListener("click", () => setMode("point"));
+    $("#pan-button").addEventListener("click", () => setMode("pan"));
     $("#route-button").addEventListener("click", () => setMode("route"));
     $("#depth-button").addEventListener("click", () => setMode("depth"));
     $("#simulate-button").addEventListener("click", () => setMode("simulate"));
@@ -890,6 +892,7 @@
     });
     $("#edit-form").addEventListener("submit", saveDialog);
     $("#delete-item").addEventListener("click", deleteDialogItem);
+    setMode("pan");
     map.addEventListener("pointerdown", pointerDown);
     map.addEventListener("pointermove", pointerMove);
     map.addEventListener("pointerup", pointerUp);
@@ -917,7 +920,12 @@
     });
     window.addEventListener("online", () => document.body.classList.add("online"));
     window.addEventListener("offline", () => document.body.classList.remove("online"));
-    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Service worker :", error));
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload());
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+        .then(registration => registration.update())
+        .catch(error => console.warn("Service worker :", error));
+    }
     initCompass();
     loadData().catch(error => {
       console.error("Base locale indisponible :", error);
