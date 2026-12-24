@@ -869,8 +869,7 @@
       return;
     }
     if (key !== ais.subscribed) {
-      clearAisVessels();
-      aisStatus("AIS : actualisation de la zone… Couverture partielle.");
+      aisStatus("AIS : actualisation de la zone · dernières positions conservées temporairement.");
     }
     ais.timer = setTimeout(() => { ais.timer = null; connectAis(); }, 1000);
   }
