@@ -112,10 +112,11 @@
           <article class="card">
             <div class="card-top"><span class="eyebrow">CATALOGUE DES ÉPAVES</span><span id="wreck-count" class="count">Chargement…</span></div>
             <p class="small muted">Catalogue partiel : positions parfois approximatives, points de mouillage ou lieux de naufrage. Vérifiez la source et les cartes officielles.</p>
-            <p class="small muted">Données : <a class="wreck-source" href="https://github.com/submersion-app/site-catalogue/releases/tag/2026.12.13.2" target="_blank" rel="noopener noreferrer">Submersion</a>, © contributeurs OpenStreetMap, UK Hydrographic Office et Wikidata · ODbL 1.0.</p>
+            <p class="small muted">Données : <a class="wreck-source" href="https://github.com/submersion-app/site-catalogue/releases/tag/2026.12.13.2" target="_blank" rel="noopener noreferrer">Submersion</a> (© contributeurs OpenStreetMap, UK Hydrographic Office et Wikidata · ODbL 1.0) et <a class="wreck-source" href="https://diffusion.shom.fr/donnees/epaves.html" target="_blank" rel="noopener noreferrer">SHOM</a> (CC BY-SA 4.0, extrait modifié).</p>
             <label class="wreck-search">Rechercher une épave<input id="wreck-search" type="search" placeholder="Nom de l’épave"></label>
             <label class="check-row wreck-toggle"><input id="wreck-toggle" type="checkbox" checked> Afficher les épaves sur la carte dès le zoom 9</label>
             <div id="wreck-list" class="wreck-list"></div>
+            <p id="wreck-warning" class="small muted" role="status"></p>
             <p id="wreck-status" class="small muted" role="status"></p>
           </article>
           <article class="card">
@@ -155,6 +156,8 @@
           <label>Nom<input id="point-name" maxlength="100" required></label>
           <div class="coordinate-fields"><label>Latitude<input id="point-lat" inputmode="decimal" required></label><label>Longitude<input id="point-lon" inputmode="decimal" required></label></div>
           <a id="point-source" class="wreck-source hidden" target="_blank" rel="noopener noreferrer">Consulter la source de l’épave ↗</a>
+          <a id="point-info" class="wreck-source hidden" target="_blank" rel="noopener noreferrer">Informations sur l’épave ↗</a>
+          <p id="point-position-note" class="small muted"></p>
         </div>
         <div id="route-fields" class="hidden">
           <label>Nom du rail<input id="route-name" maxlength="40" required></label>
@@ -171,8 +174,11 @@
       <div class="dialog-heading"><div><span class="eyebrow">ÉPAVE · POSITION À VÉRIFIER</span><h2 id="wreck-title"></h2></div><button type="button" class="close-button" id="close-wreck" aria-label="Fermer">×</button></div>
       <p id="wreck-coordinates" class="small"></p>
       <p id="wreck-depth" class="small muted"></p>
+      <p id="wreck-reference" class="small muted"></p>
+      <p id="wreck-position-note" class="small"></p>
       <p class="small muted">Position publiée parfois approximative ou correspondant à un mouillage. Ne pas utiliser pour naviguer ni plonger sans vérification.</p>
       <a id="wreck-source" class="wreck-source" target="_blank" rel="noopener noreferrer">Consulter la source ↗</a>
+      <a id="wreck-info" class="wreck-source hidden" target="_blank" rel="noopener noreferrer">Informations sur l’épave ↗</a>
       <button id="locate-wreck" class="button button-secondary full-width">Situer sur la carte</button>
       <button id="save-wreck" class="button button-primary full-width">Ajouter à mes points</button>
     </dialog>
@@ -213,6 +219,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=wrecks-1" defer></script>
+    <script src="./app.js?v=wrecks-shom-1" defer></script>
   </body>
 </html>

@@ -744,7 +744,7 @@
       const selected = point.id === state.activeTarget;
       const marker = svgElement("g", { class: "interactive", "data-type": "point", "data-id": point.id, transform: `translate(${pos.x} ${pos.y})` });
       marker.appendChild(svgElement("circle", { r: selected ? "10" : "8", fill: selected ? "#f09b47" : "#08a38d", stroke: "#fff", "stroke-width": "2" }));
-      const label = svgElement("text", { x: "12", y: "4", fill: "#10343e", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke" });
+      const label = svgElement("text", { x: "12", y: "4", fill: "#10343e", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke", "pointer-events": "none" });
       label.textContent = point.name;
       marker.appendChild(label);
       marker.addEventListener("click", event => { event.stopPropagation(); selectTarget(point); });
@@ -783,13 +783,21 @@
     state.selectedWreck = wreck;
     $("#wreck-title").textContent = wreck.name;
     $("#wreck-coordinates").textContent = `${formatCoordinate(wreck.lat, true)} · ${formatCoordinate(wreck.lon, false)}`;
-    $("#wreck-depth").textContent = Number.isFinite(wreck.max_depth_m)
-      ? `Profondeur indiquée par la source : ${wreck.max_depth_m} m · à vérifier`
-      : "Profondeur non indiquée dans ce catalogue.";
-    const url = safeLink(wreck.website) || safeLink(wreck.source_ref);
+    $("#wreck-depth").textContent = Number.isFinite(wreck.clearance_m)
+      ? `SHOM : brassiage ${wreck.clearance_m} m (${wreck.clearance_quality || "qualité non précisée"}), au-dessus du point haut, pas profondeur du fond.`
+      : Number.isFinite(wreck.max_depth_m)
+        ? `Profondeur indiquée par la source : ${wreck.max_depth_m} m · à vérifier`
+        : "Profondeur non indiquée dans ce catalogue.";
+    $("#wreck-position-note").textContent = wreck.position_note || "";
+    $("#wreck-reference").textContent = wreck.source_id ? `${wreck.source} · ${wreck.source_id}` : `Source : ${wreck.source}`;
+    const url = safeLink(wreck.source_ref) || safeLink(wreck.website);
     const source = $("#wreck-source");
     source.classList.toggle("hidden", !url);
     if (url) source.href = url;
+    const infoUrl = safeLink(wreck.website);
+    const info = $("#wreck-info");
+    info.classList.toggle("hidden", !infoUrl || infoUrl === url);
+    if (infoUrl) info.href = infoUrl;
     const saved = state.points.some(point => point.id === `wreck:${wreck.id}`);
     $("#save-wreck").disabled = saved || !state.db;
     $("#save-wreck").textContent = saved ? "Déjà dans mes points" : "Ajouter à mes points";
@@ -814,11 +822,23 @@
   }
 
   async function loadWrecks() {
-    const response = await fetch("./wrecks-mediterranean.json");
-    if (!response.ok) throw new Error(`Erreur ${response.status}`);
-    const data = await response.json();
-    if (!Array.isArray(data.sites)) throw new Error("Catalogue non reconnu.");
-    state.wrecks = data.sites;
+    const files = ["./wrecks-mediterranean.json", "./wrecks-shom-mediterranean.json"];
+    const results = await Promise.allSettled(files.map(async file => {
+      const response = await fetch(file);
+      if (!response.ok) throw new Error(`${file} : erreur ${response.status}`);
+      const data = await response.json();
+      if (!Array.isArray(data.sites)) throw new Error(`${file} : catalogue non reconnu`);
+      return data.sites;
+    }));
+    const loaded = results.filter(result => result.status === "fulfilled");
+    if (!loaded.length) throw new Error("Aucun catalogue disponible.");
+    state.wrecks = loaded.flatMap(result => result.value);
+    const missing = results.flatMap((result, index) => {
+      if (result.status === "fulfilled") return [];
+      console.error(`Catalogue ${files[index]} indisponible :`, result.reason);
+      return [index === 0 ? "Submersion" : "SHOM"];
+    });
+    $("#wreck-warning").textContent = missing.length ? `Catalogue incomplet : ${missing.join(", ")} indisponible. Rechargez en ligne.` : "";
     $("#wreck-count").textContent = String(state.wrecks.length);
     renderWreckList();
     renderOverlay();
@@ -833,8 +853,10 @@
     button.disabled = true;
     try {
       const point = { id, name: wreck.name, lat: wreck.lat, lon: wreck.lon,
-        sourceUrl: safeLink(wreck.website) || safeLink(wreck.source_ref),
-        sourceName: wreck.source, wreckDepth: wreck.max_depth_m };
+        sourceUrl: safeLink(wreck.source_ref) || safeLink(wreck.website),
+        infoUrl: safeLink(wreck.website), sourceName: wreck.source, sourceId: wreck.source_id,
+        wreckDepth: wreck.max_depth_m, clearance: wreck.clearance_m,
+        clearanceQuality: wreck.clearance_quality, positionNote: wreck.position_note };
       await saveRecord("points", point);
       state.points.push(point);
       $("#wreck-dialog").close();
@@ -1064,6 +1086,10 @@
     const source = $("#point-source"), url = safeLink(point.sourceUrl);
     source.classList.toggle("hidden", !url);
     if (url) source.href = url;
+    const info = $("#point-info"), infoUrl = safeLink(point.infoUrl);
+    info.classList.toggle("hidden", !infoUrl || infoUrl === url);
+    if (infoUrl) info.href = infoUrl;
+    $("#point-position-note").textContent = point.positionNote || "";
     $("#delete-item").classList.remove("hidden");
     $("#edit-dialog").dataset.kind = "point";
     $("#edit-dialog").dataset.id = point.id;
@@ -1585,7 +1611,7 @@
       const wreck = state.selectedWreck;
       if (!wreck) return;
       state.center = { lat: wreck.lat, lon: wreck.lon };
-      state.zoom = Math.max(state.zoom, 12);
+      state.zoom = Math.max(state.zoom, 16);
       $("#wreck-dialog").close();
       if (window.matchMedia("(max-width: 850px)").matches) setPanelExpanded(false);
       updateTiles();
