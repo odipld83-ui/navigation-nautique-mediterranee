@@ -1276,7 +1276,9 @@
     $("#weather-play").disabled = !active || (!weather.samples.length && !weather.marineData.current && !weather.marineData.tide);
     updateMarineReadout();
     if (!enabled.length) {
-      $("#weather-status").textContent = weather.marine ? `Marée et courant · prévision ${weatherTimestamp(weatherTime())}.` : "Activez une couche pour charger les prévisions.";
+      $("#weather-status").textContent = weather.marine
+        ? `${marineLayerStatus("current")} · ${marineLayerStatus("tide")} · prévision ${weatherTimestamp(weatherTime())}.`
+        : "Activez une couche pour charger les prévisions.";
       $("#weather-map-status").hidden = true;
       return;
     }
@@ -1288,6 +1290,7 @@
       return `${name} : ${count}/${weather.samples.length} points disponibles · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · données anciennes, actualisez" : ""}`;
     });
     const time = weatherTime();
+    if (weather.marine) parts.push(marineLayerStatus("current"), marineLayerStatus("tide"));
     const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}. Heure du modèle non fournie.`;
     $("#weather-status").textContent = status;
     const shortStatus = enabled.map(layer => {
@@ -1303,6 +1306,22 @@
     $("#weather-map-status").hidden = false;
   }
 
+  function marineLayerStatus(kind) {
+    const data = weather.marineData[kind];
+    const label = kind === "current" ? "Courant" : "Marée";
+    if (!data || data.loading) return `${label} : chargement…`;
+    if (data.error) return `${label} : ${data.error}`;
+    if (kind === "current") {
+      const value = weatherValue({ current: data.series }, "current");
+      return value
+        ? `Courant : ${(value.value / 1.852).toFixed(1)} nd vers ${Math.round(value.direction) % 360}°`
+        : "Courant : indisponible à cette heure";
+    }
+    const entry = data.timeline.find(item => item && Date.parse(item.time) === weatherTime());
+    const level = entry && Number.isFinite(entry.level) ? `${entry.level.toFixed(2)} m` : "indisponible";
+    return `Marée ${data.station} : ${level} · réf. ${data.datum}`;
+  }
+
   function updateMarineReadout() {
     $("#marine-readout").hidden = !weather.marine;
     if (!weather.marine) return;
@@ -1310,18 +1329,16 @@
     const tide = weather.marineData.tide;
     const status = data => !data || data.loading ? "chargement…" : data.error || null;
     const age = data => ` · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · données anciennes, actualisez" : ""}`;
-    const currentStatus = status(current);
-    if (currentStatus) {
-      $("#marine-current").textContent = `Courant Open-Meteo : ${currentStatus}`;
+    if (status(current)) {
+      $("#marine-current").textContent = `Courant Open-Meteo : ${marineLayerStatus("current").replace(/^Courant : /, "")}`;
     } else {
       const value = weatherValue({ current: current.series }, "current");
       $("#marine-current").textContent = value
         ? `Courant Open-Meteo · près du centre ${current.lat.toFixed(3)}°, ${current.lon.toFixed(3)}° : ${(value.value / 1.852).toFixed(1)} nd · vers ${Math.round(value.direction) % 360}° vrai${age(current)}`
         : `Courant Open-Meteo : indisponible à cette heure${age(current)}`;
     }
-    const tideStatus = status(tide);
-    if (tideStatus) {
-      $("#marine-tide").textContent = `Marée Open Waters : ${tideStatus}`;
+    if (status(tide)) {
+      $("#marine-tide").textContent = `Marée Open Waters · ${marineLayerStatus("tide").replace(/^Marée(?: : )?/, "")}`;
     } else {
       const entry = tide.timeline.find(item => item && Date.parse(item.time) === weatherTime());
       const level = entry && Number.isFinite(entry.level) ? `${entry.level.toFixed(2)} m` : "indisponible à cette heure";
