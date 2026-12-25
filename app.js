@@ -7,7 +7,7 @@
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
   const ais = { enabled: false, socket: null, vessels: new Map(), sources: { openwaters: new Map(), facha: new Map() }, names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null, openStatus: "", fachaStatus: "", fachaTimer: null, fachaController: null, fachaSequence: 0, fachaLastRequest: 0 };
-  const weather = { wind: false, swell: false, samples: [], layers: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null };
+  const weather = { wind: false, swell: false, marine: false, samples: [], layers: {}, marineData: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null };
   const weatherColors = {
     wind: [{ value: 0, color: "#155f83" }, { value: 10, color: "#166a51" }, { value: 20, color: "#745912" }, { value: 30, color: "#8b420f" }, { value: 40, color: "#982b32" }],
     swell: [{ value: 0, color: "#155f83" }, { value: 1, color: "#166a51" }, { value: 2, color: "#745912" }, { value: 3, color: "#8b420f" }, { value: 5, color: "#982b32" }]
@@ -1270,11 +1270,13 @@
 
   function updateWeatherStatus() {
     const enabled = ["wind", "swell"].filter(layer => weather[layer]);
-    $("#weather-timeline").disabled = !enabled.length;
-    $("#weather-refresh").disabled = !enabled.length;
-    $("#weather-play").disabled = !enabled.length || !weather.samples.length;
+    const active = enabled.length || weather.marine;
+    $("#weather-timeline").disabled = !active;
+    $("#weather-refresh").disabled = !active;
+    $("#weather-play").disabled = !active || (!weather.samples.length && !weather.marineData.current && !weather.marineData.tide);
+    updateMarineReadout();
     if (!enabled.length) {
-      $("#weather-status").textContent = "Activez une couche pour charger les prévisions.";
+      $("#weather-status").textContent = weather.marine ? `Marée et courant · prévision ${weatherTimestamp(weatherTime())}.` : "Activez une couche pour charger les prévisions.";
       $("#weather-map-status").hidden = true;
       return;
     }
@@ -1301,6 +1303,32 @@
     $("#weather-map-status").hidden = false;
   }
 
+  function updateMarineReadout() {
+    $("#marine-readout").hidden = !weather.marine;
+    if (!weather.marine) return;
+    const current = weather.marineData.current;
+    const tide = weather.marineData.tide;
+    const status = data => !data || data.loading ? "chargement…" : data.error || null;
+    const age = data => ` · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · données anciennes, actualisez" : ""}`;
+    const currentStatus = status(current);
+    if (currentStatus) {
+      $("#marine-current").textContent = `Courant Open-Meteo : ${currentStatus}`;
+    } else {
+      const value = weatherValue({ current: current.series }, "current");
+      $("#marine-current").textContent = value
+        ? `Courant Open-Meteo · près du centre ${current.lat.toFixed(3)}°, ${current.lon.toFixed(3)}° : ${(value.value / 1.852).toFixed(1)} nd · vers ${Math.round(value.direction) % 360}° vrai${age(current)}`
+        : `Courant Open-Meteo : indisponible à cette heure${age(current)}`;
+    }
+    const tideStatus = status(tide);
+    if (tideStatus) {
+      $("#marine-tide").textContent = `Marée Open Waters : ${tideStatus}`;
+    } else {
+      const entry = tide.timeline.find(item => item && Date.parse(item.time) === weatherTime());
+      const level = entry && Number.isFinite(entry.level) ? `${entry.level.toFixed(2)} m` : "indisponible à cette heure";
+      $("#marine-tide").textContent = `Marée Open Waters · ${tide.station} · à ${tide.distance.toFixed(1)} km du centre : ${level} · référence ${tide.datum}${tide.attribution ? ` · ${tide.attribution}` : ""}${age(tide)}`;
+    }
+  }
+
   function stopWeatherPlayback() {
     clearInterval(weather.playTimer);
     weather.playTimer = null;
@@ -1309,7 +1337,7 @@
   }
 
   function scheduleWeather(force = false) {
-    const enabled = weather.wind || weather.swell;
+    const enabled = weather.wind || weather.swell || weather.marine;
     if (!enabled) {
       clearTimeout(weather.timer);
       weather.controller?.abort();
@@ -1318,6 +1346,7 @@
       weather.view = null;
       weather.layers = {};
       weather.samples = [];
+      weather.marineData = {};
       updateWeatherTimeline();
       updateWeatherStatus();
       renderOverlay();
@@ -1336,13 +1365,16 @@
     weather.view = view;
     weather.samples = [];
     weather.layers = {};
+    weather.marineData = {};
     if (!navigator.onLine) {
       for (const layer of ["wind", "swell"]) if (weather[layer]) weather.layers[layer] = { error: "indisponible hors ligne" };
+      if (weather.marine) weather.marineData = { current: { error: "indisponible hors ligne" }, tide: { error: "indisponible hors ligne" } };
       updateWeatherStatus();
       renderOverlay();
       return;
     }
     for (const layer of ["wind", "swell"]) if (weather[layer]) weather.layers[layer] = { loading: true };
+    if (weather.marine) weather.marineData = { current: { loading: true }, tide: { loading: true } };
     updateWeatherStatus();
     renderOverlay();
     weather.timer = setTimeout(() => loadWeather(view), 700);
@@ -1394,7 +1426,36 @@
         renderOverlay();
       }
     };
-    await Promise.all(["wind", "swell"].filter(layer => weather[layer]).map(loadLayer));
+    const loadMarine = async kind => {
+      const point = unproject({ x: view.x, y: view.y }, view.zoom);
+      const lat = Math.max(-85, Math.min(85, point.lat));
+      const lon = ((point.lon + 180) % 360 + 360) % 360 - 180;
+      const params = kind === "current"
+        ? new URLSearchParams({ latitude: lat.toFixed(5), longitude: lon.toFixed(5), hourly: "ocean_current_velocity,ocean_current_direction", forecast_days: "6", timezone: "GMT", cell_selection: "sea" })
+        : new URLSearchParams({ latitude: lat.toFixed(5), longitude: lon.toFixed(5), start: new Date(weather.timelineStart).toISOString(), end: new Date(weather.timelineStart + 121 * 3600000).toISOString(), units: "meters" });
+      try {
+        const url = kind === "current" ? "https://marine-api.open-meteo.com/v1/marine" : "https://api.openwaters.io/tides/timeline";
+        const response = await fetch(`${url}?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`service indisponible (${response.status})`);
+        const data = await response.json();
+        let parsed;
+        if (kind === "current") {
+          const h = data.hourly;
+          if (!h || !Array.isArray(h.time) || !Array.isArray(h.ocean_current_velocity) || !Array.isArray(h.ocean_current_direction) || data.hourly_units?.ocean_current_velocity !== "km/h" || data.hourly_units?.ocean_current_direction !== "°") throw new Error("données ou unités non reconnues");
+          parsed = { lat, lon, series: { time: h.time, value: h.ocean_current_velocity, direction: h.ocean_current_direction } };
+        } else {
+          if (!data.station || typeof data.station.name !== "string" || !data.station.name || !Number.isFinite(data.distance) || data.distance < 0 || data.units !== "meters" || typeof data.datum !== "string" || !data.datum || !Array.isArray(data.timeline)) throw new Error("données ou référence non reconnues");
+          parsed = { station: data.station.name, distance: data.distance, datum: data.datum, attribution: typeof data.station.attribution === "string" ? data.station.attribution : "", timeline: data.timeline };
+        }
+        if (sequence !== weather.sequence) return;
+        weather.marineData[kind] = { ...parsed, fetchedAt: Date.now() };
+      } catch (error) {
+        if (sequence !== weather.sequence) return;
+        weather.marineData[kind] = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error.message || "réseau indisponible" };
+      }
+      if (sequence === weather.sequence) updateWeatherStatus();
+    };
+    await Promise.all([...["wind", "swell"].filter(layer => weather[layer]).map(loadLayer), ...(weather.marine ? ["current", "tide"].map(loadMarine) : [])]);
     clearTimeout(timeout);
   }
 
@@ -2847,7 +2908,7 @@
     weather.timelineStart = Math.floor(Date.now() / 3600000) * 3600000;
     updateWeatherTimeline();
     $("#weather-button").addEventListener("click", () => {
-      const menu = $("#weather-menu"), opening = menu.hidden && !weather.wind && !weather.swell;
+      const menu = $("#weather-menu"), opening = menu.hidden && !weather.wind && !weather.swell && !weather.marine;
       menu.hidden = !opening;
       $("#weather-button").setAttribute("aria-expanded", String(opening));
       requestAnimationFrame(updateTiles);
@@ -2862,7 +2923,7 @@
         }
         scheduleWeather(true);
       } else {
-        for (const layer of ["wind", "swell"]) {
+        for (const layer of ["wind", "swell", "marine"]) {
           weather[layer] = false;
           $(`#weather-${layer}`).checked = false;
         }
@@ -2875,8 +2936,8 @@
       $("#weather-button").setAttribute("aria-expanded", "false");
       requestAnimationFrame(updateTiles);
     });
-    setInterval(() => { if (weather.wind || weather.swell) updateWeatherStatus(); }, 60000);
-    for (const layer of ["wind", "swell"]) {
+    setInterval(() => { if (weather.wind || weather.swell || weather.marine) updateWeatherStatus(); }, 60000);
+    for (const layer of ["wind", "swell", "marine"]) {
       $(`#weather-${layer}`).addEventListener("change", event => {
         weather[layer] = event.target.checked;
         scheduleWeather(true);
@@ -3107,11 +3168,11 @@
       document.body.classList.add("online");
       scheduleCloudSync();
       scheduleAisView();
-      if (weather.wind || weather.swell) scheduleWeather(true);
+      if (weather.wind || weather.swell || weather.marine) scheduleWeather(true);
     });
     window.addEventListener("offline", () => {
       document.body.classList.remove("online");
-      if (weather.wind || weather.swell) scheduleWeather(true);
+      if (weather.wind || weather.swell || weather.marine) scheduleWeather(true);
       if (state.account) setSyncStatus(state.account.id, state.sessionId, "Hors ligne · modifications conservées sur cet appareil.");
       if (ais.enabled) {
         disconnectAis();
