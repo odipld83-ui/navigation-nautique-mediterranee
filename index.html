@@ -83,7 +83,7 @@
           <div id="marine-readout" class="marine-readout" hidden>
             <p id="marine-current" role="status"></p>
             <p id="marine-tide" role="status"></p>
-            <p>Prévisions indicatives, non destinées à la navigation. Courant côtier peu précis ; marée valable à la station, pas nécessairement sur la carte. Ne pas additionner à la profondeur EMODnet. Consultez les sources officielles.</p>
+            <p>Sur la carte : flèches bleues = courant vers le cap indiqué ; repère violet = hauteur à la station uniquement. Prévisions indicatives, non destinées à la navigation. Courant côtier peu précis ; ne pas additionner la marée à la profondeur EMODnet. Consultez les sources officielles.</p>
           </div>
           <div class="weather-legends" aria-label="Échelles indicatives des couleurs météo">
             <div class="weather-legend"><span>Vent (nd)</span><div><div id="weather-wind-scale" class="weather-scale"></div><div id="weather-wind-ticks" class="weather-scale-ticks"></div></div></div>
@@ -236,7 +236,7 @@
             <details>
               <summary>Prévisions du vent et des vagues</summary>
               <p>Sur la carte, touchez « Météo » pour afficher le vent et la hauteur significative des vagues à l’heure précédente. Touchez à nouveau « Météo » pour masquer les deux couches et fermer la frise. La frise affiche l’heure de Paris avec le changement été/hiver automatique et le décalage UTC. Faites-la glisser pour choisir une heure jusqu’à 5 jours ; « Play » déroule les heures sur la carte et « Pause » arrête la lecture. Déplacez ou zoomez la carte pour actualiser les valeurs de la zone. Décochez chaque couche pour la masquer. « Actualiser » recharge les données ; la croix ferme seulement la frise.</p>
-              <p>Cochez « Marée / courant » dans la frise : le courant Open-Meteo est estimé au centre de la carte, en nœuds et cap vrai vers lequel il porte ; la hauteur Open Waters est prévue à la station indiquée, avec sa référence verticale. Ces prévisions nécessitent Internet, sont approximatives et ne remplacent pas les sources officielles. La marée d’un port ne représente pas nécessairement la hauteur sur la carte ; elle n’est pas ajoutée à la profondeur EMODnet.</p>
+              <p>Cochez « Marée / courant » dans la frise : les flèches bleues indiquent le courant Open-Meteo estimé, en nœuds et cap vrai vers lequel il porte. La hauteur Open Waters apparaît sur la carte au niveau de la station proche si elle est visible ; sinon son nom et sa hauteur restent indiqués dans la frise. Ces prévisions nécessitent Internet, sont approximatives et ne remplacent pas les sources officielles. La marée d’un port ne représente pas nécessairement la hauteur sur la carte ; elle n’est pas ajoutée à la profondeur EMODnet.</p>
               <p>La force du vent à 10 m est indiquée en nœuds. « Hs » est la hauteur significative totale des vagues en mètres : elle combine houle et vagues générées par le vent. Ce n’est ni la hauteur maximale d’une vague, ni la seule composante de houle. Les couleurs suivent les échelles affichées ; elles sont indicatives et ne définissent pas une zone de sécurité. Les flèches indiquent la direction du déplacement ; les degrés indiquent la provenance vraie. Les valeurs sont des prévisions ponctuelles Open-Meteo, non des observations ni une combinaison Windfinder, MARC ou LaMMA. Le fournisseur reçoit les coordonnées de la zone affichée. Internet est nécessaire et les prévisions ne sont pas conservées hors ligne. Vérifiez les bulletins météo marins officiels : les prévisions peuvent être incomplètes ou erronées, notamment près des côtes.</p>
             </details>
             <details>
@@ -413,6 +413,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=marine-tide-status-2" defer></script>
+    <script src="./app.js?v=marine-map-3" defer></script>
   </body>
 </html>

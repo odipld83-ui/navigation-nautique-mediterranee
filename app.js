@@ -1279,7 +1279,8 @@
       $("#weather-status").textContent = weather.marine
         ? `${marineLayerStatus("current")} · ${marineLayerStatus("tide")} · prévision ${weatherTimestamp(weatherTime())}.`
         : "Activez une couche pour charger les prévisions.";
-      $("#weather-map-status").hidden = true;
+      $("#weather-map-status").textContent = weather.marine ? `${marineLayerStatus("current")} | ${marineLayerStatus("tide")}` : "";
+      $("#weather-map-status").hidden = !weather.marine;
       return;
     }
     const parts = enabled.map(layer => {
@@ -1300,6 +1301,7 @@
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
       return `${name} : ${count}/${weather.samples.length}${Date.now() - data.fetchedAt > 3600000 ? " ancien" : ""}`;
     });
+    if (weather.marine) shortStatus.push(marineLayerStatus("current"), marineLayerStatus("tide"));
     const fetchTimes = enabled.map(layer => weather.layers[layer]?.fetchedAt).filter(Number.isFinite);
     const oldestFetch = fetchTimes.length ? ` · plus ancien chargement ${weatherTimestamp(Math.min(...fetchTimes))}` : "";
     $("#weather-map-status").textContent = `Open-Meteo · ${shortStatus.join(" | ")}${oldestFetch}${time < Date.now() - 3600000 ? " · échéance passée" : ""} · heure du modèle inconnue`;
@@ -1313,13 +1315,16 @@
     if (data.error) return `${label} : ${data.error}`;
     if (kind === "current") {
       const value = weatherValue({ current: data.series }, "current");
+      const count = weather.samples.filter(sample => weatherValue(sample, "current")).length;
       return value
-        ? `Courant : ${(value.value / 1.852).toFixed(1)} nd vers ${Math.round(value.direction) % 360}°`
-        : "Courant : indisponible à cette heure";
+        ? `Courant centre : ${(value.value / 1.852).toFixed(1)} nd vers ${Math.round(value.direction) % 360}° · carte ${count}/${weather.samples.length}`
+        : `Courant centre indisponible · carte ${count}/${weather.samples.length}`;
     }
     const entry = data.timeline.find(item => item && Date.parse(item.time) === weatherTime());
     const level = entry && Number.isFinite(entry.level) ? `${entry.level.toFixed(2)} m` : "indisponible";
-    return `Marée ${data.station} : ${level} · réf. ${data.datum}`;
+    const position = screenPosition(data), rect = map.getBoundingClientRect();
+    const outside = position.x < 0 || position.y < 0 || position.x > rect.width || position.y > rect.height;
+    return `Marée ${data.station} : ${level} · réf. ${data.datum}${outside ? " · station hors carte" : ""}`;
   }
 
   function updateMarineReadout() {
@@ -1447,8 +1452,9 @@
       const point = unproject({ x: view.x, y: view.y }, view.zoom);
       const lat = Math.max(-85, Math.min(85, point.lat));
       const lon = ((point.lon + 180) % 360 + 360) % 360 - 180;
+      const currentPoints = [...samples, { lat, lon }];
       const params = kind === "current"
-        ? new URLSearchParams({ latitude: lat.toFixed(5), longitude: lon.toFixed(5), hourly: "ocean_current_velocity,ocean_current_direction", forecast_days: "6", timezone: "GMT", cell_selection: "sea" })
+        ? new URLSearchParams({ latitude: currentPoints.map(point => point.lat.toFixed(5)).join(","), longitude: currentPoints.map(point => point.lon.toFixed(5)).join(","), hourly: "ocean_current_velocity,ocean_current_direction", forecast_days: "6", timezone: "GMT", cell_selection: "sea" })
         : new URLSearchParams({ latitude: lat.toFixed(5), longitude: lon.toFixed(5), start: new Date(weather.timelineStart).toISOString(), end: new Date(weather.timelineStart + 121 * 3600000).toISOString(), units: "meters" });
       try {
         const url = kind === "current" ? "https://marine-api.open-meteo.com/v1/marine" : "https://api.openwaters.io/tides/timeline";
@@ -1457,20 +1463,29 @@
         const data = await response.json();
         let parsed;
         if (kind === "current") {
-          const h = data.hourly;
-          if (!h || !Array.isArray(h.time) || !Array.isArray(h.ocean_current_velocity) || !Array.isArray(h.ocean_current_direction) || data.hourly_units?.ocean_current_velocity !== "km/h" || data.hourly_units?.ocean_current_direction !== "°") throw new Error("données ou unités non reconnues");
-          parsed = { lat, lon, series: { time: h.time, value: h.ocean_current_velocity, direction: h.ocean_current_direction } };
+          if (!Array.isArray(data) || data.length !== currentPoints.length) throw new Error("réponse incomplète");
+          const series = data.map(item => {
+            const h = item.hourly;
+            if (!h || !Array.isArray(h.time) || !Array.isArray(h.ocean_current_velocity) || !Array.isArray(h.ocean_current_direction) || item.hourly_units?.ocean_current_velocity !== "km/h" || item.hourly_units?.ocean_current_direction !== "°") throw new Error("données ou unités non reconnues");
+            return { time: h.time, value: h.ocean_current_velocity, direction: h.ocean_current_direction };
+          });
+          if (sequence !== weather.sequence) return;
+          samples.forEach((sample, index) => { sample.current = series[index]; });
+          parsed = { lat, lon, series: series[series.length - 1] };
         } else {
-          if (!data.station || typeof data.station.name !== "string" || !data.station.name || !Number.isFinite(data.distance) || data.distance < 0 || data.units !== "meters" || typeof data.datum !== "string" || !data.datum || !Array.isArray(data.timeline)) throw new Error("données ou référence non reconnues");
-          parsed = { station: data.station.name, distance: data.distance, datum: data.datum, attribution: typeof data.station.attribution === "string" ? data.station.attribution : "", timeline: data.timeline };
+          if (!data.station || typeof data.station.name !== "string" || !data.station.name || !Number.isFinite(data.station.latitude) || Math.abs(data.station.latitude) > 85 || !Number.isFinite(data.station.longitude) || Math.abs(data.station.longitude) > 180 || !Number.isFinite(data.distance) || data.distance < 0 || data.units !== "meters" || typeof data.datum !== "string" || !data.datum || !Array.isArray(data.timeline)) throw new Error("données ou référence non reconnues");
+          parsed = { station: data.station.name, lat: data.station.latitude, lon: data.station.longitude, distance: data.distance, datum: data.datum, attribution: typeof data.station.attribution === "string" ? data.station.attribution : "", timeline: data.timeline };
         }
         if (sequence !== weather.sequence) return;
         weather.marineData[kind] = { ...parsed, fetchedAt: Date.now() };
       } catch (error) {
         if (sequence !== weather.sequence) return;
-        weather.marineData[kind] = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error.message || "réseau indisponible" };
+        weather.marineData[kind] = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error instanceof TypeError ? "réseau ou accès au service indisponible" : error.message || "réseau indisponible" };
       }
-      if (sequence === weather.sequence) updateWeatherStatus();
+      if (sequence === weather.sequence) {
+        updateWeatherStatus();
+        renderOverlay();
+      }
     };
     await Promise.all([...["wind", "swell"].filter(layer => weather[layer]).map(loadLayer), ...(weather.marine ? ["current", "tide"].map(loadMarine) : [])]);
     clearTimeout(timeout);
@@ -1579,21 +1594,42 @@
       const pos = screenPosition(sample);
       if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
       let offset = 0;
-      for (const layer of ["wind", "swell"]) {
-        if (!weather[layer]) continue;
+      for (const layer of ["wind", "swell", "current"]) {
+        if (!(layer === "current" ? weather.marine : weather[layer])) continue;
         const data = weatherValue(sample, layer);
         if (!data) continue;
         const group = svgElement("g", { transform: `translate(${pos.x} ${pos.y + offset})`, "pointer-events": "none" });
-        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: "130", height: "23", rx: "5", fill: weatherColor(layer, data.value) }));
-        const arrow = svgElement("path", { d: "M0,-8 L-5,4 L0,1 L5,4 Z", fill: "#fff", transform: `rotate(${(data.direction + 180) % 360})` });
+        group.setAttribute("class", `forecast-${layer}`);
+        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: layer === "current" ? "150" : "130", height: "23", rx: "5", fill: layer === "current" ? "#205681" : weatherColor(layer, data.value) }));
+        const arrow = svgElement("path", { d: "M0,-8 L-5,4 L0,1 L5,4 Z", fill: "#fff", transform: `rotate(${(data.direction + (layer === "current" ? 0 : 180)) % 360})` });
         group.appendChild(arrow);
         const label = svgElement("text", { x: "12", y: "4", fill: "#fff", "font-size": "10", "font-weight": "700" });
         label.textContent = layer === "wind"
           ? `Vent ${data.value.toFixed(0)} nd · de ${Math.round(data.direction) % 360}°`
-          : `Vagues Hs ${data.value.toFixed(1)} m · de ${Math.round(data.direction) % 360}°`;
+          : layer === "swell"
+            ? `Vagues Hs ${data.value.toFixed(1)} m · de ${Math.round(data.direction) % 360}°`
+            : `Courant ${(data.value / 1.852).toFixed(1)} nd · vers ${Math.round(data.direction) % 360}°`;
         group.appendChild(label);
         svg.appendChild(group);
         offset += 25;
+      }
+    }
+    const tide = weather.marine && weather.marineData.tide;
+    if (tide && !tide.loading && !tide.error) {
+      const position = screenPosition(tide);
+      const entry = tide.timeline.find(item => item && Date.parse(item.time) === weatherTime());
+      if (Number.isFinite(entry?.level) && position.x >= 0 && position.y >= 0 && position.x <= rect.width && position.y <= rect.height) {
+        const marker = svgElement("g", { class: "forecast-tide", "pointer-events": "none" });
+        marker.appendChild(svgElement("circle", { cx: position.x, cy: position.y, r: "5", fill: "#fff", stroke: "#683996", "stroke-width": "3" }));
+        const text = `Marée ${tide.station} : ${entry.level.toFixed(2)} m · ${tide.datum}`;
+        const width = Math.min(rect.width, Math.max(150, text.length * 6 + 16));
+        const x = Math.max(0, Math.min(rect.width - width, position.x + 8));
+        const y = Math.max(0, Math.min(rect.height - 23, position.y - 28));
+        marker.appendChild(svgElement("rect", { x, y, width, height: "23", rx: "5", fill: "#683996" }));
+        const label = svgElement("text", { x: x + 7, y: y + 15, fill: "#fff", "font-size": "10", "font-weight": "700" });
+        label.textContent = text;
+        marker.appendChild(label);
+        svg.appendChild(marker);
       }
     }
     const drawZone = (vertices, zone = null) => {
@@ -2958,6 +2994,7 @@
       $(`#weather-${layer}`).addEventListener("change", event => {
         weather[layer] = event.target.checked;
         scheduleWeather(true);
+        if (layer === "marine") requestAnimationFrame(updateTiles);
       });
     }
     $("#weather-timeline").addEventListener("input", () => {
