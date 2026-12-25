@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=meteo-bas-1">
+    <link rel="stylesheet" href="./styles.css?v=meteo-france-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -78,6 +78,10 @@
             <label><input type="checkbox" id="weather-swell"> Houle · m</label>
             <button type="button" id="weather-refresh" disabled>Actualiser</button>
           </div>
+          <div class="weather-legends" aria-label="Échelles indicatives des couleurs météo">
+            <div class="weather-legend"><span>Vent (nd)</span><div><div id="weather-wind-scale" class="weather-scale"></div><div id="weather-wind-ticks" class="weather-scale-ticks"></div></div></div>
+            <div class="weather-legend"><span>Houle (m)</span><div><div id="weather-swell-scale" class="weather-scale"></div><div id="weather-swell-ticks" class="weather-scale-ticks"></div></div></div>
+          </div>
           <p id="weather-map-status" class="weather-map-status" role="status" aria-live="polite" hidden></p>
         </section>
         <div id="bottom-readout" class="bottom-readout">
@@ -126,7 +130,7 @@
             <h2 class="nav-card-title">Vent et houle</h2>
             <p class="small">Touchez « Météo » sur la carte pour afficher ou masquer le vent et la houle et choisir le jour et l’heure.</p>
             <p class="small" id="weather-status" role="status" aria-live="polite">Activez une couche pour charger les prévisions.</p>
-            <p class="small">Flèche : direction vers laquelle le vent ou la houle se dirige. « de » : provenance en degrés vrais. Valeurs de modèle, pas des observations ; les positions sont approximatives et peuvent différer de la maille utilisée.</p>
+            <p class="small">Heures françaises (Paris), changement été/hiver automatique. Flèche : direction vers laquelle le vent ou la houle se dirige. « de » : provenance en degrés vrais. Les couleurs indiquent l’intensité, pas un niveau de sécurité. Valeurs de modèle, pas des observations ; les positions sont approximatives et peuvent différer de la maille utilisée.</p>
             <p class="small">Source : <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (usage non commercial). Requiert Internet ; la zone affichée est transmise au fournisseur. Prévisions incertaines : consultez les bulletins météo marins officiels avant de naviguer.</p>
           </article>
 
@@ -224,8 +228,8 @@
             </details>
             <details>
               <summary>Prévisions du vent et de la houle</summary>
-              <p>Sur la carte, touchez « Météo » pour afficher le vent et la houle à l’heure UTC précédente. Faites glisser la frise en bas de la carte pour choisir une heure jusqu’à 5 jours ; « Play » déroule les heures sur la carte et « Pause » arrête la lecture. Déplacez ou zoomez la carte pour actualiser les valeurs de la zone. Décochez chaque couche pour la masquer. « Actualiser » recharge les données ; fermer la frise ne masque pas les couches.</p>
-              <p>La force du vent à 10 m est indiquée en nœuds, la hauteur significative de houle en mètres. Les flèches indiquent la direction du déplacement ; les degrés indiquent la provenance vraie. Les valeurs sont des prévisions ponctuelles Open-Meteo, non des observations ni une combinaison Windfinder, MARC ou LaMMA. Le fournisseur reçoit les coordonnées de la zone affichée. Internet est nécessaire et les prévisions ne sont pas conservées hors ligne. Vérifiez les bulletins météo marins officiels : les prévisions peuvent être incomplètes ou erronées, notamment près des côtes.</p>
+              <p>Sur la carte, touchez « Météo » pour afficher le vent et la houle à l’heure précédente. La frise affiche l’heure de Paris avec le changement été/hiver automatique et le décalage UTC. Faites-la glisser pour choisir une heure jusqu’à 5 jours ; « Play » déroule les heures sur la carte et « Pause » arrête la lecture. Déplacez ou zoomez la carte pour actualiser les valeurs de la zone. Décochez chaque couche pour la masquer. « Actualiser » recharge les données ; fermer la frise ne masque pas les couches.</p>
+              <p>La force du vent à 10 m est indiquée en nœuds, la hauteur significative de houle en mètres. Les couleurs suivent les échelles affichées ; elles sont indicatives et ne définissent pas une zone de sécurité. Les flèches indiquent la direction du déplacement ; les degrés indiquent la provenance vraie. Les valeurs sont des prévisions ponctuelles Open-Meteo, non des observations ni une combinaison Windfinder, MARC ou LaMMA. Le fournisseur reçoit les coordonnées de la zone affichée. Internet est nécessaire et les prévisions ne sont pas conservées hors ligne. Vérifiez les bulletins météo marins officiels : les prévisions peuvent être incomplètes ou erronées, notamment près des côtes.</p>
             </details>
             <details>
               <summary>Créer et modifier un point</summary>
@@ -401,6 +405,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=meteo-bas-1" defer></script>
+    <script src="./app.js?v=meteo-france-1" defer></script>
   </body>
 </html>

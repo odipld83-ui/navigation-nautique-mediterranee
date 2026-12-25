@@ -8,6 +8,13 @@
   const stores = ["points", "routes", "tracks", "zones"];
   const ais = { enabled: false, socket: null, vessels: new Map(), names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
   const weather = { wind: false, swell: false, samples: [], layers: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null };
+  const weatherColors = {
+    wind: [{ value: 0, color: "#155f83" }, { value: 10, color: "#166a51" }, { value: 20, color: "#745912" }, { value: 30, color: "#8b420f" }, { value: 40, color: "#982b32" }],
+    swell: [{ value: 0, color: "#155f83" }, { value: 1, color: "#166a51" }, { value: 2, color: "#745912" }, { value: 3, color: "#8b420f" }, { value: 5, color: "#982b32" }]
+  };
+  const parisTime = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const parisOffset = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", timeZoneName: "shortOffset" });
+  const parisDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" });
   const aisPositionTypes = new Set(["PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport", "LongRangeAisBroadcastMessage"]);
   const aisMaxAge = 10 * 60 * 1000;
   const state = {
@@ -1071,7 +1078,37 @@
 
   function weatherTimestamp(value) {
     const time = new Date(value);
-    return `${time.toLocaleString("fr-FR", { timeZone: "UTC", year: "numeric", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} UTC`;
+    const offset = parisOffset.formatToParts(time).find(part => part.type === "timeZoneName").value.replace("GMT", "UTC");
+    return `${parisTime.format(time)} ${offset}`;
+  }
+
+  function weatherColor(layer, value) {
+    const stops = weatherColors[layer], last = stops[stops.length - 1];
+    if (value >= last.value) return last.color;
+    const upperIndex = stops.findIndex(stop => stop.value >= value);
+    if (upperIndex <= 0) return stops[0].color;
+    const lower = stops[upperIndex - 1], upper = stops[upperIndex];
+    const ratio = (value - lower.value) / (upper.value - lower.value);
+    const channels = [1, 3, 5].map(index => {
+      const start = parseInt(lower.color.slice(index, index + 2), 16);
+      const end = parseInt(upper.color.slice(index, index + 2), 16);
+      return Math.round(start + (end - start) * ratio).toString(16).padStart(2, "0");
+    });
+    return `#${channels.join("")}`;
+  }
+
+  function initWeatherLegend() {
+    for (const layer of ["wind", "swell"]) {
+      const stops = weatherColors[layer], max = stops[stops.length - 1].value;
+      const legend = $(`#weather-${layer}-scale`);
+      legend.style.background = `linear-gradient(to right, ${stops.map(stop => `${stop.color} ${stop.value / max * 100}%`).join(", ")})`;
+      $(`#weather-${layer}-ticks`).replaceChildren(...stops.map((stop, index) => {
+        const label = document.createElement("span");
+        label.textContent = `${stop.value.toLocaleString("fr-FR")}${index === stops.length - 1 ? "+" : ""}`;
+        label.style.left = `${stop.value / max * 100}%`;
+        return label;
+      }));
+    }
   }
 
   function weatherTime() {
@@ -1080,7 +1117,11 @@
 
   function updateWeatherTimeline() {
     const hour = Number($("#weather-timeline").value), time = weatherTime();
-    const elapsedDay = Math.floor(hour / 24);
+    const calendarDay = value => {
+      const parts = Object.fromEntries(parisDate.formatToParts(value).map(part => [part.type, part.value]));
+      return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / 86400000;
+    };
+    const elapsedDay = calendarDay(time) - calendarDay(weather.timelineStart);
     const dayLabel = elapsedDay === 0 ? "Aujourd’hui" : elapsedDay === 1 ? "Demain" : `Dans ${elapsedDay} jours`;
     $("#weather-timeline-time").textContent = `${dayLabel} · ${weatherTimestamp(time)}${hour === 0 ? " · maintenant" : ""}`;
     $("#weather-timeline").setAttribute("aria-valuetext", `${dayLabel}, ${weatherTimestamp(time)}`);
@@ -1089,7 +1130,7 @@
       $("#weather-day-markers").replaceChildren(...Array.from({ length: 6 }, (_, index) => {
         const label = document.createElement("span");
         const date = new Date(weather.timelineStart + index * 86400000);
-        label.textContent = index === 0 ? "Aujourd’hui" : date.toLocaleDateString("fr-FR", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+        label.textContent = index === 0 ? "Aujourd’hui" : date.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "numeric", month: "short" });
         return label;
       }));
     }
@@ -1131,9 +1172,11 @@
       if (!data || data.loading) return `${name} : chargement…`;
       if (data.error) return `${name} : ${data.error}`;
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
-      return `${name} : ${count}/${weather.samples.length} · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · ancien" : ""}`;
+      return `${name} : ${count}/${weather.samples.length}${Date.now() - data.fetchedAt > 3600000 ? " ancien" : ""}`;
     });
-    $("#weather-map-status").textContent = `Open-Meteo · ${shortStatus.join(" | ")}${time < Date.now() - 3600000 ? " · échéance passée" : ""} · heure du modèle inconnue`;
+    const fetchTimes = enabled.map(layer => weather.layers[layer]?.fetchedAt).filter(Number.isFinite);
+    const oldestFetch = fetchTimes.length ? ` · plus ancien chargement ${weatherTimestamp(Math.min(...fetchTimes))}` : "";
+    $("#weather-map-status").textContent = `Open-Meteo · ${shortStatus.join(" | ")}${oldestFetch}${time < Date.now() - 3600000 ? " · échéance passée" : ""} · heure du modèle inconnue`;
     $("#weather-map-status").hidden = false;
   }
 
@@ -1342,7 +1385,7 @@
         const data = weatherValue(sample, layer);
         if (!data) continue;
         const group = svgElement("g", { transform: `translate(${pos.x} ${pos.y + offset})`, "pointer-events": "none" });
-        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: "130", height: "23", rx: "5", fill: layer === "wind" ? "#123f6e" : "#643880", opacity: ".93" }));
+        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: "130", height: "23", rx: "5", fill: weatherColor(layer, data.value) }));
         const arrow = svgElement("path", { d: "M0,-8 L-5,4 L0,1 L5,4 Z", fill: "#fff", transform: `rotate(${(data.direction + 180) % 360})` });
         group.appendChild(arrow);
         const label = svgElement("text", { x: "12", y: "4", fill: "#fff", "font-size": "10", "font-weight": "700" });
@@ -2679,6 +2722,7 @@
   }
 
   function init() {
+    initWeatherLegend();
     weather.timelineStart = Math.floor(Date.now() / 3600000) * 3600000;
     updateWeatherTimeline();
     $("#weather-button").addEventListener("click", () => {
