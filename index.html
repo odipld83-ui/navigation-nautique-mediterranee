@@ -199,27 +199,27 @@
             <details>
               <summary>Créer et modifier un point</summary>
               <p>Choisissez « Point », puis touchez la carte. Nommez le point, modifiez si besoin sa latitude et sa longitude, puis enregistrez. Le mode « Déplacer » revient automatiquement après la création.</p>
-              <p>Pour déplacer un point, appuyez dessus et faites-le glisser. Touchez deux fois rapidement un point pour ouvrir sa fenêtre, puis « Enregistrer et rejoindre » pour lancer le guidage. Dans « Mes données », « Éditer » ouvre aussi cette fenêtre ; × supprime le point. « Masquer / Afficher » le retire ou le remet sur la carte sans le supprimer. Un guidage déjà actif continue si son point est masqué.</p>
+              <p>Pour déplacer un point, appuyez dessus et faites-le glisser. Touchez une fois un point pour ouvrir sa fenêtre, puis « Enregistrer et rejoindre » pour lancer le guidage. Dans « Mes données », « Éditer » ouvre aussi cette fenêtre ; × supprime le point. « Masquer / Afficher » le retire ou le remet sur la carte sans le supprimer. Un guidage déjà actif continue si son point est masqué.</p>
             </details>
             <details>
               <summary>Mesurer un azimut et une distance</summary>
               <p>Choisissez « Azimut / distance », puis touchez l’origine. Appuyez sur la carte et faites glisser l’extrémité jusqu’à obtenir le cap et la distance souhaités : ils restent visibles pendant le réglage, en mètres et en milles nautiques.</p>
-              <p>Touchez « Créer le point et guider » pour enregistrer l’extrémité comme point et ouvrir son guidage. « Déplacer » quitte la mesure sans créer de point.</p>
+              <p>Touchez le départ ou l’arrivée de la mesure puis « Rejoindre » pour naviguer vers ses coordonnées, sans créer de point enregistré. La destination reste celle choisie même si la mesure est ensuite déplacée. « Créer le point et guider » enregistre quant à lui l’arrivée comme point. « Déplacer » quitte la mesure sans créer de point.</p>
             </details>
             <details>
               <summary>Créer et modifier une zone</summary>
               <p>Dans les outils de la carte, choisissez « Zone », puis touchez la carte pour poser au moins trois sommets. Faites défiler les outils si nécessaire. « Annuler dernier » retire le dernier sommet ; « Terminer » ouvre la fenêtre où nommer la zone et modifier chaque latitude et longitude avant de l’enregistrer. « Annuler » abandonne le tracé en cours.</p>
-              <p>La zone apparaît en rose. Dans « Mes données → Mes zones », vous pouvez modifier son nom et ses coordonnées, la masquer ou la supprimer. En mode « Déplacer », faites glisser un sommet pour le déplacer. Les zones sont enregistrées avec la session et incluses dans les exports JSON.</p>
+              <p>La zone apparaît en rose. Touchez un sommet pour ouvrir les coordonnées et choisir « Enregistrer et rejoindre » ce sommet. Dans « Mes données → Mes zones », vous pouvez modifier son nom et ses coordonnées, la masquer ou la supprimer. En mode « Déplacer », faites glisser un sommet pour le déplacer. Les zones sont enregistrées avec la session et incluses dans les exports JSON.</p>
             </details>
             <details>
               <summary>Créer et modifier un rail</summary>
               <p>Choisissez « Rail », puis touchez le départ et l’arrivée. Nommez le rail et enregistrez. Dans « Navigation », « Éditer » permet de modifier son cap, sa longueur en milles nautiques ou les coordonnées de ses deux extrémités. Si vous modifiez les coordonnées, elles déterminent le cap et la longueur.</p>
               <p>Pour partir d’un point enregistré, dans « Mes données », touchez « Éditer » sur ce point puis « Créer un rail depuis ce point ». Donnez un nom au rail, saisissez le cap vrai et la longueur, choisissez les milles nautiques (NQ) ou les mètres, puis touchez « Créer le rail ». L’origine reprend les coordonnées enregistrées du point ; le rail reste indépendant si le point est déplacé ensuite.</p>
-              <p>Sur la carte, faites glisser un cercle à une extrémité pour déplacer celle-ci. Touchez le point de sortie pour ouvrir la fenêtre du rail ; modifiez-le au besoin puis touchez « Enregistrer et rejoindre la sortie » pour lancer le guidage vers cette extrémité. « Masquer / Afficher » dans la liste des rails le cache sans le supprimer ; la fenêtre d’édition propose aussi « Supprimer ».</p>
+              <p>Sur la carte, faites glisser un cercle à une extrémité pour déplacer celle-ci. Touchez le départ ou la sortie pour ouvrir la fenêtre du rail ; modifiez-le au besoin puis touchez « Enregistrer et rejoindre » pour guider vers l’extrémité touchée. « Masquer / Afficher » dans la liste des rails le cache sans le supprimer ; la fenêtre d’édition propose aussi « Supprimer ».</p>
             </details>
             <details>
               <summary>Boussole et guidage vers un point</summary>
-              <p>Sélectionnez un point sur la carte ou touchez son nom dans « Mes données ». Dans « Navigation », touchez « Démarrer le guidage ». L’écran affiche le cap vers le point, la distance, la vitesse et l’écart latéral par rapport à la ligne entre la position de départ du guidage et le point. Un GPS actif ou simulé est nécessaire pour ces calculs.</p>
+              <p>Touchez un point sur la carte puis « Enregistrer et rejoindre », ou touchez son nom dans « Mes données » puis « Démarrer le guidage » dans « Navigation ». L’écran affiche le cap vers le point, la distance, la vitesse et l’écart latéral par rapport à la ligne entre la position de départ du guidage et le point. Un GPS actif ou simulé est nécessaire pour ces calculs.</p>
               <p>« Boussole » ouvre le même écran sans lancer le guidage. Autorisez l’orientation du téléphone si demandé : sans boussole disponible, la rose reste nord-haut et la flèche indique la direction du point par rapport au nord. « Arrêter le guidage » le termine ; « Effacer » dans Navigation retire la destination.</p>
             </details>
             <details>
@@ -283,10 +283,16 @@
           <div class="coordinate-fields"><label>Latitude<input id="route-start-lat" inputmode="decimal" required></label><label>Longitude<input id="route-start-lon" inputmode="decimal" required></label></div>
           <span class="eyebrow route-coordinates-heading">POINT DE SORTIE</span>
           <div class="coordinate-fields"><label>Latitude<input id="route-end-lat" inputmode="decimal" required></label><label>Longitude<input id="route-end-lon" inputmode="decimal" required></label></div>
-          <button type="submit" value="navigate" class="button button-primary full-width">Enregistrer et rejoindre la sortie</button>
+          <button type="submit" id="navigate-route" value="navigate" class="button button-primary full-width">Enregistrer et rejoindre la sortie</button>
         </div>
         <div class="dialog-actions"><button id="delete-item" type="button" class="button button-danger">Supprimer</button><span></span><button value="cancel" class="button button-secondary">Annuler</button><button id="save-item" value="save" class="button button-primary">Enregistrer</button></div>
       </form>
+    </dialog>
+    <dialog id="measure-point-dialog">
+      <div class="dialog-heading"><div><span class="eyebrow">POINT DE MESURE</span><h2 id="measure-point-title"></h2></div><button type="button" class="close-button" id="close-measure-point" aria-label="Fermer">×</button></div>
+      <p id="measure-point-coordinates"></p>
+      <p class="small muted">Le guidage utilise ces coordonnées, même si la mesure est déplacée ensuite.</p>
+      <button type="button" id="navigate-measure-point" class="button button-primary full-width">Rejoindre</button>
     </dialog>
     <dialog id="ais-dialog">
       <div class="dialog-heading"><div><span class="eyebrow">POSITION AIS NON CERTIFIÉE</span><h2 id="ais-vessel-title">Bateau</h2></div><button id="ais-dialog-close" type="button" class="close-button" aria-label="Fermer">×</button></div>
@@ -364,6 +370,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=guidage-point-1" defer></script>
+    <script src="./app.js?v=guidage-sommets-1" defer></script>
   </body>
 </html>
