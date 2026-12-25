@@ -1076,6 +1076,7 @@
 
   function initWeatherTimes() {
     const select = $("#weather-time"), start = Math.floor(Date.now() / 3600000) * 3600000;
+    select.replaceChildren();
     for (let hour = 0; hour <= 120; hour++) {
       const option = document.createElement("option");
       const timestamp = start + hour * 3600000;
@@ -1606,7 +1607,7 @@
       for (const route of state.routes) {
         const row = document.createElement("div");
         row.className = "route-row";
-        row.innerHTML = `<div class="route-name"><strong></strong><small></small></div><button class="tiny-button visibility-button"></button><button class="tiny-button edit-button">Éditer</button>`;
+        row.innerHTML = `<div class="route-name"><strong></strong><small></small></div><button class="tiny-button visibility-button"></button><button class="tiny-button edit-button">Éditer</button><button class="tiny-button delete-button">×</button>`;
         row.querySelector("strong").textContent = route.name;
         row.querySelector("small").textContent = `${route.bearing.toFixed(1)}° · ${dualDistanceLabel(route.length)}`;
         row.querySelector(".route-name").addEventListener("click", () => { state.center = { lat: (route.start.lat + route.end.lat) / 2, lon: (route.start.lon + route.end.lon) / 2 }; state.zoom = Math.max(state.zoom, 9); updateTiles(); });
@@ -1615,6 +1616,12 @@
         visibility.setAttribute("aria-label", `${route.hidden ? "Afficher" : "Masquer"} le rail ${route.name} sur la carte`);
         visibility.addEventListener("click", () => toggleVisibility("routes", route, visibility));
         row.querySelector(".edit-button").addEventListener("click", () => editRoute(route));
+        const remove = row.querySelector(".delete-button");
+        remove.setAttribute("aria-label", `Supprimer le rail ${route.name}`);
+        remove.addEventListener("click", async () => {
+          remove.disabled = true;
+          if (!await removeRoute(route.id)) remove.disabled = false;
+        });
         routesList.appendChild(row);
       }
     }
@@ -2112,7 +2119,7 @@
 
   function pointerDown(event) {
     if (event.button !== undefined && event.button !== 0) return;
-    if (event.target.closest?.("button, .map-tools")) return;
+    if (event.target.closest?.("button, .map-tools, #weather-menu")) return;
     state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     map.setPointerCapture(event.pointerId);
     if (state.pointers.size === 2) {
@@ -2540,18 +2547,27 @@
     }
   }
 
-  async function deleteDialogItem() {
-    const dialog = $("#edit-dialog"), id = dialog.dataset.id, kind = dialog.dataset.kind;
-    if (kind === "point") await removePoint(id);
-    if (kind === "route") {
-      state.routes = state.routes.filter(route => route.id !== id);
+  async function removeRoute(id) {
+    try {
       await deleteRecord("routes", id);
+      state.routes = state.routes.filter(route => route.id !== id);
       if (state.activeFeatureTarget?.kind === "route" && state.activeFeatureTarget.id === id) {
         state.activeFeatureTarget = null;
         state.guide = false;
         state.guideOrigin = null;
       }
+      renderAll();
+      return true;
+    } catch (error) {
+      alert(`Impossible de supprimer le rail : ${error.message}`);
+      return false;
     }
+  }
+
+  async function deleteDialogItem() {
+    const dialog = $("#edit-dialog"), id = dialog.dataset.id, kind = dialog.dataset.kind;
+    if (kind === "point") await removePoint(id);
+    if (kind === "route" && !await removeRoute(id)) return;
     dialog.close();
     renderAll();
   }
@@ -2636,6 +2652,23 @@
 
   function init() {
     initWeatherTimes();
+    $("#weather-button").addEventListener("click", () => {
+      const menu = $("#weather-menu"), opening = menu.hidden;
+      menu.hidden = !opening;
+      $("#weather-button").setAttribute("aria-expanded", String(opening));
+      if (opening) {
+        initWeatherTimes();
+        for (const layer of ["wind", "swell"]) {
+          weather[layer] = true;
+          $(`#weather-${layer}`).checked = true;
+        }
+        scheduleWeather(true);
+      }
+    });
+    $("#weather-close").addEventListener("click", () => {
+      $("#weather-menu").hidden = true;
+      $("#weather-button").setAttribute("aria-expanded", "false");
+    });
     setInterval(() => { if (weather.wind || weather.swell) updateWeatherStatus(); }, 60000);
     for (const layer of ["wind", "swell"]) {
       $(`#weather-${layer}`).addEventListener("change", event => {
@@ -2648,11 +2681,22 @@
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
     $("#seamark-toggle").checked = settings.seamarks;
-    $("#wreck-toggle").checked = settings.wrecks;
-    $("#wreck-toggle").addEventListener("change", event => {
-      settings.wrecks = event.target.checked;
-      localStorage.setItem("wreck-toggle", String(settings.wrecks));
+    function setWreckVisibility(visible) {
+      settings.wrecks = visible;
+      $("#wreck-toggle").checked = visible;
+      $("#wreck-button").setAttribute("aria-pressed", String(visible));
+      $("#wreck-button").classList.toggle("active", visible);
+      localStorage.setItem("wreck-toggle", String(visible));
+      if (visible && state.zoom < 9) $("#map-message").textContent = "Épaves activées · zoomez au niveau 9 pour les voir";
+      else if (!visible) $("#map-message").textContent = "Épaves masquées";
       renderOverlay();
+    }
+    $("#wreck-toggle").checked = settings.wrecks;
+    $("#wreck-button").setAttribute("aria-pressed", String(settings.wrecks));
+    $("#wreck-button").classList.toggle("active", settings.wrecks);
+    $("#wreck-button").addEventListener("click", () => setWreckVisibility(!settings.wrecks));
+    $("#wreck-toggle").addEventListener("change", event => {
+      setWreckVisibility(event.target.checked);
     });
     $("#wreck-search").addEventListener("input", renderWreckList);
     $("#close-wreck").addEventListener("click", () => $("#wreck-dialog").close());
@@ -2814,7 +2858,7 @@
       state.drag = null;
     });
     map.addEventListener("wheel", event => {
-      if (event.target.closest?.(".map-tools")) return;
+      if (event.target.closest?.(".map-tools, #weather-menu")) return;
       event.preventDefault();
       zoomBy(event.deltaY < 0 ? 1 : -1);
     }, { passive: false });

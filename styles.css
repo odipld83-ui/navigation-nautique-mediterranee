@@ -192,6 +192,14 @@ dialog a{color:var(--aqua)}
 .weather-card .weather-time-label{display:block;color:#e0edf5;font-size:11px;margin:12px 0 5px}
 .weather-card select{width:100%;padding:9px;border:1px solid #6b9eb1;border-radius:7px;background:#0a2439;color:#fff;font:12px system-ui}
 .weather-card a{color:#b4edff}
+.weather-menu{position:absolute;z-index:4;top:66px;right:12px;width:min(315px,calc(100% - 72px));max-height:calc(100% - 80px);overflow:auto;touch-action:pan-y;padding:12px;border:1px solid #6b9eb1;border-radius:10px;background:#102e48f7;color:#fff;box-shadow:0 4px 16px #0006}
+.weather-menu[hidden]{display:none}
+.weather-menu-heading{display:flex;align-items:center;justify-content:space-between}
+.weather-menu-heading button{border:0;background:none;color:#fff;font-size:24px;cursor:pointer}
+.weather-menu label{display:block;margin:10px 0;font-size:12px}
+.weather-menu input{accent-color:#63dfc4}
+.weather-menu select{width:100%;padding:9px;border:1px solid #6b9eb1;border-radius:7px;background:#0a2439;color:#fff;font:12px system-ui}
+@media(max-width:850px){.weather-menu{top:58px;right:10px}}
 .weather-map-status{position:absolute;z-index:2;bottom:48px;left:12px;max-width:min(420px,calc(100% - 24px));padding:6px 9px;border-radius:8px;background:#102e48eb;color:#fff;font-size:10px;line-height:1.4;pointer-events:none}
 .weather-map-status[hidden]{display:none}
 @media(max-width:600px){
