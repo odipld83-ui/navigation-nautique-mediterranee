@@ -1,5 +1,5 @@
-const CACHE_NAME = "cap-mediterranee-v47";
-const APP_FILES = ["./", "./index.html", "./styles.css?v=meteo-france-1", "./app.js?v=meteo-france-1", "./wrecks-mediterranean.json", "./wrecks-shom-mediterranean.json", "./supabase-config.js?v=private-sessions-5", "./manifest.webmanifest", "./icon.svg"];
+const CACHE_NAME = "cap-mediterranee-v48";
+const APP_FILES = ["./", "./index.html", "./styles.css?v=meteo-bascule-1", "./app.js?v=meteo-bascule-1", "./wrecks-mediterranean.json", "./wrecks-shom-mediterranean.json", "./supabase-config.js?v=private-sessions-5", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)));

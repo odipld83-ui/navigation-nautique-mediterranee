@@ -2726,7 +2726,7 @@
     weather.timelineStart = Math.floor(Date.now() / 3600000) * 3600000;
     updateWeatherTimeline();
     $("#weather-button").addEventListener("click", () => {
-      const menu = $("#weather-menu"), opening = menu.hidden;
+      const menu = $("#weather-menu"), opening = menu.hidden && !weather.wind && !weather.swell;
       menu.hidden = !opening;
       $("#weather-button").setAttribute("aria-expanded", String(opening));
       requestAnimationFrame(updateTiles);
@@ -2740,6 +2740,12 @@
           $(`#weather-${layer}`).checked = true;
         }
         scheduleWeather(true);
+      } else {
+        for (const layer of ["wind", "swell"]) {
+          weather[layer] = false;
+          $(`#weather-${layer}`).checked = false;
+        }
+        scheduleWeather();
       }
     });
     $("#weather-close").addEventListener("click", () => {
