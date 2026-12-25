@@ -1279,7 +1279,7 @@
       return;
     }
     const parts = enabled.map(layer => {
-      const name = layer === "wind" ? "Vent" : "Houle", data = weather.layers[layer];
+      const name = layer === "wind" ? "Vent" : "Vagues Hs", data = weather.layers[layer];
       if (!data || data.loading) return `${name} : chargement…`;
       if (data.error) return `${name} : ${data.error}`;
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
@@ -1289,7 +1289,7 @@
     const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}. Heure du modèle non fournie.`;
     $("#weather-status").textContent = status;
     const shortStatus = enabled.map(layer => {
-      const name = layer === "wind" ? "Vent" : "Houle", data = weather.layers[layer];
+      const name = layer === "wind" ? "Vent" : "Vagues Hs", data = weather.layers[layer];
       if (!data || data.loading) return `${name} : chargement…`;
       if (data.error) return `${name} : ${data.error}`;
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
@@ -1367,7 +1367,7 @@
       const params = new URLSearchParams({
         latitude: samples.map(point => point.lat.toFixed(5)).join(","),
         longitude: samples.map(point => point.lon.toFixed(5)).join(","),
-        hourly: wind ? "wind_speed_10m,wind_direction_10m" : "swell_wave_height,swell_wave_direction",
+        hourly: wind ? "wind_speed_10m,wind_direction_10m" : "wave_height,wave_direction",
         forecast_days: "6", timezone: "GMT", cell_selection: "sea",
         ...(wind ? { wind_speed_unit: "kn" } : {})
       });
@@ -1376,7 +1376,7 @@
         if (!response.ok) throw new Error(`service indisponible (${response.status})`);
         const result = await response.json();
         if (!Array.isArray(result) || result.length !== samples.length) throw new Error("réponse incomplète");
-        const fields = wind ? ["wind_speed_10m", "wind_direction_10m"] : ["swell_wave_height", "swell_wave_direction"];
+        const fields = wind ? ["wind_speed_10m", "wind_direction_10m"] : ["wave_height", "wave_direction"];
         for (const [index, item] of result.entries()) {
           const hourly = item.hourly;
           if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly[fields[0]]) || !Array.isArray(hourly[fields[1]])) throw new Error("réponse incomplète");
@@ -1512,7 +1512,7 @@
         const label = svgElement("text", { x: "12", y: "4", fill: "#fff", "font-size": "10", "font-weight": "700" });
         label.textContent = layer === "wind"
           ? `Vent ${data.value.toFixed(0)} nd · de ${Math.round(data.direction) % 360}°`
-          : `Houle ${data.value.toFixed(1)} m · de ${Math.round(data.direction) % 360}°`;
+          : `Vagues Hs ${data.value.toFixed(1)} m · de ${Math.round(data.direction) % 360}°`;
         group.appendChild(label);
         svg.appendChild(group);
         offset += 25;
