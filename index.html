@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=meteo-bascule-1">
+    <link rel="stylesheet" href="./styles.css?v=ais-facha-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -63,7 +63,7 @@
           </div>
           <div class="map-key"><i></i><span id="depth-legend">Estimations EMODnet · m sous LAT</span></div>
           <div id="map-message" class="map-message">Déplacement libre · choisissez un outil pour ajouter un point ou un rail</div>
-          <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet<span id="ais-credit" hidden> · AIS : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters bénévoles</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a></span></div>
+          <div class="attribution">Carte : © OpenStreetMap · Aides à la navigation : OpenSeaMap · Bathymétrie : EMODnet<span id="ais-credit" hidden> · AIS : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters bénévoles</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a> · <a href="https://docs.api.facha.dev/" target="_blank" rel="noopener noreferrer">Facha</a></span></div>
         </div>
         <section id="weather-menu" class="weather-timeline-bar" aria-label="Frise des prévisions météo" hidden>
           <div class="weather-timeline-heading">
@@ -260,9 +260,9 @@
             <details>
               <summary>Positions AIS des bateaux</summary>
               <p>En ligne, touchez « AIS » juste après « Zone » dans les outils de la carte. Faites défiler la ligne d’outils si nécessaire. Les bateaux reçus apparaissent en triangles bleus ; touchez-en un pour voir son nom lorsqu’il est disponible, son MMSI et l’heure du signalement. Le nom peut arriver plus tard ou rester indisponible. Touchez de nouveau « AIS » pour arrêter.</p>
-              <p>Le message AIS sur la carte indique si la connexion ou l’actualisation est en cours, si elle a échoué ou s’il faut zoomer. L’activation transmet la zone affichée à Open Waters. La couche affiche les positions reçues par les stations bénévoles ; elle est désactivée à chaque réouverture et nécessite Internet.</p>
-              <p>Le triangle n’indique pas le cap du bateau. La couverture des récepteurs bénévoles est partielle ; des messages peuvent manquer ou être retardés. Pendant l’actualisation de la zone, les dernières positions restent affichées jusqu’à leur expiration. Les positions datant de plus de 10 minutes sont retirées et les bateaux disparaissent en cas de perte de connexion. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
-              <p>Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>. L’accès anonyme est destiné à un usage personnel ; consultez les <a href="https://openwaters.io/terms/" target="_blank" rel="noopener noreferrer">conditions du fournisseur</a>.</p>
+              <p>La couche interroge Open Waters et Facha séparément et transmet la zone affichée aux deux fournisseurs. Facha est actualisé environ chaque minute lorsque la zone affichée tient dans un rayon de 100 km. Son accès peut être bloqué par le navigateur ou indisponible : le message sur la carte indique l’état de chaque source. La couche est désactivée à chaque réouverture et nécessite Internet.</p>
+              <p>Les doublons sont regroupés par MMSI et seule la position la plus récente est affichée, avec sa source dans la fiche. Le triangle n’indique pas le cap du bateau. La couverture est partielle ; des messages peuvent manquer ou être retardés. Les dernières positions restent temporairement affichées pendant une actualisation ou une panne de Facha ; elles sont retirées après 10 minutes et toutes disparaissent hors ligne. L’affichage est limité à 500 bateaux. L’absence de symbole ne signifie pas qu’il n’y a pas de bateau. Ne l’utilisez pas pour éviter les collisions : gardez votre veille, votre radar et vos instruments officiels.</p>
+              <p>Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>, et <a href="https://docs.api.facha.dev/" target="_blank" rel="noopener noreferrer">API Facha</a>, dont les conditions de réutilisation ne sont pas précisées dans sa documentation. L’accès anonyme Open Waters est destiné à un usage personnel ; consultez les <a href="https://openwaters.io/terms/" target="_blank" rel="noopener noreferrer">conditions du fournisseur</a>.</p>
             </details>
             <details>
               <summary>Profondeurs et cartes</summary>
@@ -333,7 +333,7 @@
       <div class="dialog-heading"><div><span class="eyebrow">POSITION AIS NON CERTIFIÉE</span><h2 id="ais-vessel-title">Bateau</h2></div><button id="ais-dialog-close" type="button" class="close-button" aria-label="Fermer">×</button></div>
       <p id="ais-vessel-details"></p>
       <p class="small muted">Le triangle n’indique pas le cap. Heure du signalement selon le fournisseur, susceptible d’être retardée. Position et couverture non garanties : ne pas utiliser pour éviter les collisions.</p>
-      <p class="small muted">Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, base des récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>.</p>
+      <p class="small muted">Données : <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, base des récepteurs bénévoles, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>, et <a href="https://docs.api.facha.dev/" target="_blank" rel="noopener noreferrer">API Facha</a>.</p>
     </dialog>
     <dialog id="route-from-point-dialog">
       <form id="route-from-point-form">
@@ -405,6 +405,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=meteo-bascule-1" defer></script>
+    <script src="./app.js?v=ais-facha-1" defer></script>
   </body>
 </html>

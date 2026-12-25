@@ -6,7 +6,7 @@
   const svg = $("#overlay");
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
-  const ais = { enabled: false, socket: null, vessels: new Map(), names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
+  const ais = { enabled: false, socket: null, vessels: new Map(), sources: { openwaters: new Map(), facha: new Map() }, names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null, openStatus: "", fachaStatus: "", fachaTimer: null, fachaController: null, fachaSequence: 0, fachaLastRequest: 0 };
   const weather = { wind: false, swell: false, samples: [], layers: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null };
   const weatherColors = {
     wind: [{ value: 0, color: "#155f83" }, { value: 10, color: "#166a51" }, { value: 20, color: "#745912" }, { value: 30, color: "#8b420f" }, { value: 40, color: "#982b32" }],
@@ -825,11 +825,45 @@
   }
 
   function aisStatus(message) {
+    ais.openStatus = message;
+    renderAisStatus();
+  }
+
+  function fachaStatus(message) {
+    ais.fachaStatus = message;
+    renderAisStatus();
+  }
+
+  function renderAisStatus() {
+    const message = [ais.openStatus, ais.fachaStatus].filter(Boolean).join(" · ");
     $("#ais-status").textContent = message ? `${message} Ne pas utiliser pour éviter les collisions.` : "";
     $("#ais-status").hidden = !ais.enabled;
   }
 
+  function refreshAisVessels() {
+    ais.vessels.clear();
+    for (const source of Object.values(ais.sources)) {
+      for (const [id, vessel] of source) {
+        if (Date.now() - vessel.time > aisMaxAge) {
+          source.delete(id);
+          continue;
+        }
+        const previous = ais.vessels.get(id);
+        if ((!previous && ais.vessels.size < 500) || (previous && vessel.time > previous.time)) {
+          ais.vessels.set(id, vessel);
+        }
+      }
+    }
+    if ($("#ais-dialog").open) {
+      const id = $("#ais-dialog").dataset.mmsi;
+      if (ais.vessels.has(id)) showAisVessel(id);
+      else $("#ais-dialog").close();
+    }
+    renderOverlay();
+  }
+
   function clearAisVessels() {
+    Object.values(ais.sources).forEach(source => source.clear());
     ais.vessels.clear();
     ais.names.clear();
     if ($("#ais-dialog").open) $("#ais-dialog").close();
@@ -843,6 +877,13 @@
     ais.retry = null;
     clearTimeout(ais.connectTimeout);
     ais.connectTimeout = null;
+    clearTimeout(ais.fachaTimer);
+    ais.fachaTimer = null;
+    ais.fachaSequence++;
+    ais.fachaController?.abort();
+    ais.fachaController = null;
+    ais.fachaView = "";
+    ais.fachaStatus = "";
     const socket = ais.socket;
     ais.socket = null;
     ais.subscribed = "";
@@ -866,6 +907,12 @@
     const bounds = aisViewBounds();
     const key = bounds ? bounds.join(",") : "";
     if (key === ais.desired && (ais.socket || ais.retry || ais.timer)) return;
+    if (key !== ais.desired) {
+      clearTimeout(ais.fachaTimer);
+      ais.fachaSequence++;
+      ais.fachaController?.abort();
+      ais.fachaController = null;
+    }
     clearTimeout(ais.timer);
     ais.timer = null;
     ais.desired = key;
@@ -883,7 +930,87 @@
     if (key !== ais.subscribed) {
       aisStatus("AIS : actualisation de la zone · dernières positions conservées temporairement.");
     }
+    if (key !== ais.fachaView) {
+      ais.fachaView = key;
+      scheduleFacha();
+    }
     ais.timer = setTimeout(() => { ais.timer = null; connectAis(); }, 1000);
+  }
+
+  function scheduleFacha(delay = 1000) {
+    clearTimeout(ais.fachaTimer);
+    if (!ais.enabled || !ais.bounds || !navigator.onLine) return;
+    const bounds = ais.bounds;
+    const center = { lat: (bounds[0] + bounds[2]) / 2, lon: (bounds[1] + bounds[3]) / 2 };
+    const radius = Math.max(1, Math.ceil(Math.max(
+      distanceMeters(center, { lat: bounds[0], lon: bounds[1] }),
+      distanceMeters(center, { lat: bounds[2], lon: bounds[3] })
+    ) / 1000));
+    if (radius > 100) {
+      fachaStatus("Facha : zoomez pour une zone de 100 km de rayon maximum.");
+      return;
+    }
+    if (delay < 60000) fachaStatus("Facha : actualisation…");
+    const wait = Math.max(delay, 5000 - (Date.now() - ais.fachaLastRequest));
+    ais.fachaTimer = setTimeout(() => {
+      ais.fachaTimer = null;
+      fetchFacha(center, radius);
+    }, wait);
+  }
+
+  async function fetchFacha(center, radius) {
+    const sequence = ++ais.fachaSequence;
+    const controller = new AbortController();
+    ais.fachaController = controller;
+    ais.fachaLastRequest = Date.now();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const url = `https://api.facha.dev/v1/ship/radius/${center.lat.toFixed(4)}/${center.lon.toFixed(4)}/${radius}`;
+      const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (!Array.isArray(data)) throw new Error("réponse inattendue");
+      if (sequence !== ais.fachaSequence || !ais.enabled) return;
+      const bounds = ais.bounds, next = new Map();
+      let limited = false, received = 0;
+      for (const item of data) {
+        if (!item || typeof item !== "object") continue;
+        const mmsi = String(item.mmsi), time = Date.parse(item.timestamp);
+        if (!/^\d{9}$/.test(mmsi) || !Number.isFinite(time) || time > Date.now() + 30000 ||
+            Date.now() - time > aisMaxAge || !Number.isFinite(item.latitude) || !Number.isFinite(item.longitude) ||
+            item.latitude < bounds[0] || item.latitude > bounds[2] ||
+            item.longitude < bounds[1] || item.longitude > bounds[3]) continue;
+        const previous = next.get(mmsi) || ais.sources.facha.get(mmsi);
+        if (!next.has(mmsi) && next.size >= 500) { limited = true; continue; }
+        if (!next.has(mmsi)) received++;
+        if (!previous || time > previous.time) {
+          next.set(mmsi, { mmsi, lat: item.latitude, lon: item.longitude, time, source: "Facha" });
+        } else {
+          next.set(mmsi, previous);
+        }
+        const name = typeof item.name === "string" ? item.name.replace(/[\x00-\x1f\x7f]/g, "").replace(/[@ ]+$/g, "").trim().slice(0, 100) : "";
+        const previousName = ais.names.get(mmsi);
+        if (name && (!previousName || time > previousName.time) && (previousName || ais.names.size < 1000)) {
+          ais.names.set(mmsi, { name, time });
+        }
+      }
+      for (const [mmsi, vessel] of ais.sources.facha) {
+        if (next.size >= 500) break;
+        if (!next.has(mmsi) && Date.now() - vessel.time <= aisMaxAge) next.set(mmsi, vessel);
+      }
+      ais.sources.facha = next;
+      fachaStatus(`Facha : ${received} position(s) récente(s) reçue(s)${limited ? " · limité à 500" : ""}`);
+      refreshAisVessels();
+    } catch (error) {
+      if (sequence !== ais.fachaSequence || !ais.enabled) return;
+      fachaStatus(`Facha indisponible (${error.name === "AbortError" ? "délai dépassé" : error.message}) ; nouvel essai prévu`);
+    } finally {
+      clearTimeout(timeout);
+      if (sequence === ais.fachaSequence) {
+        ais.fachaController = null;
+        scheduleFacha(60000);
+      }
+    }
   }
 
   function connectAis() {
@@ -891,7 +1018,7 @@
     if (ais.socket?.readyState === WebSocket.OPEN) {
       ais.subscribed = ais.desired;
       ais.socket.send(JSON.stringify({ type: "subscribe", bbox: [ais.bounds], snapshot: true }));
-      aisStatus("AIS connecté · stations bénévoles uniquement · couverture partielle.");
+      aisStatus("Open Waters connecté · couverture partielle.");
       return;
     }
     if (ais.socket) return;
@@ -942,15 +1069,14 @@
       if (!aisPositionTypes.has(data.msg_type) || !Number.isFinite(data.lat) || !Number.isFinite(data.lon) ||
           Date.now() - time > aisMaxAge ||
           data.lat < ais.bounds[0] || data.lat > ais.bounds[2] || data.lon < ais.bounds[1] || data.lon > ais.bounds[3]) return;
-      const previous = ais.vessels.get(mmsi);
+      const previous = ais.sources.openwaters.get(mmsi);
       if (previous && previous.time >= time) return;
-      if (!previous && ais.vessels.size >= 500) {
+      if (!ais.vessels.has(mmsi) && ais.vessels.size >= 500) {
         aisStatus("AIS : affichage limité à 500 bateaux · couverture partielle.");
         return;
       }
-      ais.vessels.set(mmsi, { mmsi, lat: data.lat, lon: data.lon, time, source: data.source });
-      if ($("#ais-dialog").open && $("#ais-dialog").dataset.mmsi === mmsi) showAisVessel(mmsi);
-      renderOverlay();
+      ais.sources.openwaters.set(mmsi, { mmsi, lat: data.lat, lon: data.lon, time, source: "Open Waters" });
+      refreshAisVessels();
     };
     socket.onerror = () => {
       if (ais.socket === socket) {
@@ -964,9 +1090,10 @@
       ais.connectTimeout = null;
       ais.socket = null;
       ais.subscribed = "";
-      clearAisVessels();
+      ais.sources.openwaters.clear();
+      refreshAisVessels();
       if (ais.enabled && navigator.onLine) {
-        aisStatus("AIS déconnecté · positions retirées · nouvel essai prévu.");
+        aisStatus("Open Waters déconnecté · nouvel essai prévu.");
         ais.retry = setTimeout(() => { ais.retry = null; scheduleAisView(); }, 15000);
       }
     };
@@ -981,19 +1108,13 @@
     clearInterval(ais.expiry);
     if (!ais.enabled) {
       ais.desired = "";
+      ais.fachaView = "";
       disconnectAis();
       aisStatus("");
       return;
     }
     ais.expiry = setInterval(() => {
-      let changed = false;
-      for (const [id, vessel] of ais.vessels) {
-        if (Date.now() - vessel.time > aisMaxAge) { ais.vessels.delete(id); changed = true; }
-      }
-      if (changed) {
-        if ($("#ais-dialog").open) $("#ais-dialog").close();
-        renderOverlay();
-      }
+      refreshAisVessels();
     }, 30000);
     scheduleAisView();
   }
@@ -1003,7 +1124,7 @@
     if (!vessel || Date.now() - vessel.time > aisMaxAge) return;
     $("#ais-dialog").dataset.mmsi = id;
     $("#ais-vessel-title").textContent = ais.names.get(id)?.name || "Nom indisponible";
-    $("#ais-vessel-details").textContent = `MMSI ${vessel.mmsi}\n${formatCoordinate(vessel.lat, true)} · ${formatCoordinate(vessel.lon, false)}\nSignalement : ${new Date(vessel.time).toLocaleString("fr-FR")}`;
+    $("#ais-vessel-details").textContent = `MMSI ${vessel.mmsi}\n${formatCoordinate(vessel.lat, true)} · ${formatCoordinate(vessel.lon, false)}\nSignalement : ${new Date(vessel.time).toLocaleString("fr-FR")}\nSource : ${vessel.source}`;
     if (!$("#ais-dialog").open) $("#ais-dialog").showModal();
   }
 
