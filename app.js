@@ -1126,7 +1126,14 @@
     const time = weatherTime();
     const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}. Heure du modèle non fournie.`;
     $("#weather-status").textContent = status;
-    $("#weather-map-status").textContent = `Open-Meteo · ${status}`;
+    const shortStatus = enabled.map(layer => {
+      const name = layer === "wind" ? "Vent" : "Houle", data = weather.layers[layer];
+      if (!data || data.loading) return `${name} : chargement…`;
+      if (data.error) return `${name} : ${data.error}`;
+      const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
+      return `${name} : ${count}/${weather.samples.length} · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · ancien" : ""}`;
+    });
+    $("#weather-map-status").textContent = `Open-Meteo · ${shortStatus.join(" | ")}${time < Date.now() - 3600000 ? " · échéance passée" : ""} · heure du modèle inconnue`;
     $("#weather-map-status").hidden = false;
   }
 
@@ -2678,6 +2685,7 @@
       const menu = $("#weather-menu"), opening = menu.hidden;
       menu.hidden = !opening;
       $("#weather-button").setAttribute("aria-expanded", String(opening));
+      requestAnimationFrame(updateTiles);
       if (opening) {
         stopWeatherPlayback();
         weather.timelineStart = Math.floor(Date.now() / 3600000) * 3600000;
@@ -2694,6 +2702,7 @@
       stopWeatherPlayback();
       $("#weather-menu").hidden = true;
       $("#weather-button").setAttribute("aria-expanded", "false");
+      requestAnimationFrame(updateTiles);
     });
     setInterval(() => { if (weather.wind || weather.swell) updateWeatherStatus(); }, 60000);
     for (const layer of ["wind", "swell"]) {
