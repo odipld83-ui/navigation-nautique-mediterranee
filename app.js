@@ -7,6 +7,7 @@
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
   const ais = { enabled: false, socket: null, vessels: new Map(), names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
+  const weather = { wind: false, swell: false, samples: [], layers: {}, view: null, timer: null, controller: null, sequence: 0 };
   const aisPositionTypes = new Set(["PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport", "LongRangeAisBroadcastMessage"]);
   const aisMaxAge = 10 * 60 * 1000;
   const state = {
@@ -1065,6 +1066,143 @@
     renderOverlay();
     scheduleSoundings();
     scheduleAisView();
+    scheduleWeather();
+  }
+
+  function weatherTimestamp(value) {
+    const time = new Date(value);
+    return `${time.toLocaleString("fr-FR", { timeZone: "UTC", year: "numeric", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} UTC`;
+  }
+
+  function initWeatherTimes() {
+    const select = $("#weather-time"), start = Math.floor(Date.now() / 3600000) * 3600000;
+    for (let hour = 0; hour <= 120; hour++) {
+      const option = document.createElement("option");
+      const timestamp = start + hour * 3600000;
+      option.value = String(timestamp);
+      option.textContent = `${weatherTimestamp(timestamp)} · +${hour} h`;
+      select.appendChild(option);
+    }
+  }
+
+  function weatherValue(sample, layer) {
+    const series = sample[layer], hour = Number($("#weather-time").value);
+    if (!series) return null;
+    const index = series.time.findIndex(time => Date.parse(`${time}Z`) === hour);
+    const value = series.value[index], direction = series.direction[index];
+    if (index < 0 || !Number.isFinite(value) || value < 0 || !Number.isFinite(direction) || direction < 0 || direction > 360) return null;
+    return { value, direction };
+  }
+
+  function updateWeatherStatus() {
+    const enabled = ["wind", "swell"].filter(layer => weather[layer]);
+    $("#weather-time").disabled = !enabled.length;
+    $("#weather-refresh").disabled = !enabled.length;
+    if (!enabled.length) {
+      $("#weather-status").textContent = "Activez une couche pour charger les prévisions.";
+      $("#weather-map-status").hidden = true;
+      return;
+    }
+    const parts = enabled.map(layer => {
+      const name = layer === "wind" ? "Vent" : "Houle", data = weather.layers[layer];
+      if (!data || data.loading) return `${name} : chargement…`;
+      if (data.error) return `${name} : ${data.error}`;
+      const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
+      return `${name} : ${count}/${weather.samples.length} points disponibles · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · données anciennes, actualisez" : ""}`;
+    });
+    const time = Number($("#weather-time").value);
+    const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}. Heure du modèle non fournie.`;
+    $("#weather-status").textContent = status;
+    $("#weather-map-status").textContent = `Open-Meteo · ${status}`;
+    $("#weather-map-status").hidden = false;
+  }
+
+  function scheduleWeather(force = false) {
+    const enabled = weather.wind || weather.swell;
+    if (!enabled) {
+      clearTimeout(weather.timer);
+      weather.controller?.abort();
+      weather.sequence++;
+      weather.view = null;
+      weather.layers = {};
+      weather.samples = [];
+      updateWeatherStatus();
+      renderOverlay();
+      return;
+    }
+    const rect = map.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const center = project(state.center);
+    const view = { x: center.x, y: center.y, zoom: state.zoom, width: rect.width, height: rect.height };
+    const old = weather.view;
+    if (!force && old && old.zoom === view.zoom && old.width === view.width && old.height === view.height
+      && Math.hypot(old.x - view.x, old.y - view.y) < 100) return;
+    clearTimeout(weather.timer);
+    weather.controller?.abort();
+    weather.sequence++;
+    weather.view = view;
+    weather.samples = [];
+    weather.layers = {};
+    if (!navigator.onLine) {
+      for (const layer of ["wind", "swell"]) if (weather[layer]) weather.layers[layer] = { error: "indisponible hors ligne" };
+      updateWeatherStatus();
+      renderOverlay();
+      return;
+    }
+    for (const layer of ["wind", "swell"]) if (weather[layer]) weather.layers[layer] = { loading: true };
+    updateWeatherStatus();
+    renderOverlay();
+    weather.timer = setTimeout(() => loadWeather(view), 700);
+  }
+
+  async function loadWeather(view) {
+    const controller = new AbortController(), sequence = ++weather.sequence;
+    weather.controller = controller;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    const columns = view.width < 500 ? 2 : 3, rows = 3;
+    const samples = [];
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const pixel = { x: view.x + (column + 0.5) * view.width / columns - view.width / 2, y: view.y + (row + 0.5) * view.height / rows - view.height / 2 };
+        const point = unproject(pixel, view.zoom);
+        samples.push({ lat: Math.max(-85, Math.min(85, point.lat)), lon: ((point.lon + 180) % 360 + 360) % 360 - 180 });
+      }
+    }
+    weather.samples = samples;
+    const loadLayer = async layer => {
+      const wind = layer === "wind";
+      const params = new URLSearchParams({
+        latitude: samples.map(point => point.lat.toFixed(5)).join(","),
+        longitude: samples.map(point => point.lon.toFixed(5)).join(","),
+        hourly: wind ? "wind_speed_10m,wind_direction_10m" : "swell_wave_height,swell_wave_direction",
+        forecast_days: "6", timezone: "GMT", cell_selection: "sea",
+        ...(wind ? { wind_speed_unit: "kn" } : {})
+      });
+      try {
+        const response = await fetch(`https://${wind ? "api" : "marine-api"}.open-meteo.com/v1/${wind ? "forecast" : "marine"}?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`service indisponible (${response.status})`);
+        const result = await response.json();
+        if (!Array.isArray(result) || result.length !== samples.length) throw new Error("réponse incomplète");
+        const fields = wind ? ["wind_speed_10m", "wind_direction_10m"] : ["swell_wave_height", "swell_wave_direction"];
+        for (const [index, item] of result.entries()) {
+          const hourly = item.hourly;
+          if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly[fields[0]]) || !Array.isArray(hourly[fields[1]])) throw new Error("réponse incomplète");
+          samples[index][layer] = { time: hourly.time, value: hourly[fields[0]], direction: hourly[fields[1]] };
+        }
+        if (sequence !== weather.sequence) return;
+        weather.layers[layer] = { fetchedAt: Date.now() };
+      } catch (error) {
+        if (sequence !== weather.sequence) return;
+        for (const sample of samples) delete sample[layer];
+        weather.layers[layer] = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error.message || "réseau indisponible" };
+      }
+      if (sequence === weather.sequence) {
+        updateWeatherStatus();
+        renderOverlay();
+      }
+    };
+    await Promise.all(["wind", "swell"].filter(layer => weather[layer]).map(loadLayer));
+    clearTimeout(timeout);
   }
 
   async function soundingAt(point, signal) {
@@ -1166,6 +1304,27 @@
     const rect = map.getBoundingClientRect();
     svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     svg.replaceChildren();
+    for (const sample of weather.samples) {
+      const pos = screenPosition(sample);
+      if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
+      let offset = 0;
+      for (const layer of ["wind", "swell"]) {
+        if (!weather[layer]) continue;
+        const data = weatherValue(sample, layer);
+        if (!data) continue;
+        const group = svgElement("g", { transform: `translate(${pos.x} ${pos.y + offset})`, "pointer-events": "none" });
+        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: "130", height: "23", rx: "5", fill: layer === "wind" ? "#123f6e" : "#643880", opacity: ".93" }));
+        const arrow = svgElement("path", { d: "M0,-8 L-5,4 L0,1 L5,4 Z", fill: "#fff", transform: `rotate(${(data.direction + 180) % 360})` });
+        group.appendChild(arrow);
+        const label = svgElement("text", { x: "12", y: "4", fill: "#fff", "font-size": "10", "font-weight": "700" });
+        label.textContent = layer === "wind"
+          ? `Vent ${data.value.toFixed(0)} nd · de ${Math.round(data.direction) % 360}°`
+          : `Houle ${data.value.toFixed(1)} m · de ${Math.round(data.direction) % 360}°`;
+        group.appendChild(label);
+        svg.appendChild(group);
+        offset += 25;
+      }
+    }
     const drawZone = (vertices, zone = null) => {
       const positions = vertices.map(screenPosition);
       if (positions.length > 1) {
@@ -2476,6 +2635,16 @@
   }
 
   function init() {
+    initWeatherTimes();
+    setInterval(() => { if (weather.wind || weather.swell) updateWeatherStatus(); }, 60000);
+    for (const layer of ["wind", "swell"]) {
+      $(`#weather-${layer}`).addEventListener("change", event => {
+        weather[layer] = event.target.checked;
+        scheduleWeather(true);
+      });
+    }
+    $("#weather-time").addEventListener("change", () => { updateWeatherStatus(); renderOverlay(); });
+    $("#weather-refresh").addEventListener("click", () => scheduleWeather(true));
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
     $("#seamark-toggle").checked = settings.seamarks;
@@ -2662,9 +2831,11 @@
       document.body.classList.add("online");
       scheduleCloudSync();
       scheduleAisView();
+      if (weather.wind || weather.swell) scheduleWeather(true);
     });
     window.addEventListener("offline", () => {
       document.body.classList.remove("online");
+      if (weather.wind || weather.swell) scheduleWeather(true);
       if (state.account) setSyncStatus(state.account.id, state.sessionId, "Hors ligne · modifications conservées sur cet appareil.");
       if (ais.enabled) {
         disconnectAis();

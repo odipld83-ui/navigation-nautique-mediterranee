@@ -7,7 +7,7 @@
     <meta name="description" content="Outils de navigation nautique, GPS, routes et bathymétrie ouverte en Méditerranée.">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=guidage-point-1">
+    <link rel="stylesheet" href="./styles.css?v=meteo-1">
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
@@ -48,6 +48,7 @@
             <button id="simulate-button" class="tool-button" title="Touchez la carte pour simuler le GPS">▷ Simuler</button>
           </div>
           <div id="ais-status" class="ais-status" role="status" hidden></div>
+          <div id="weather-map-status" class="weather-map-status" hidden></div>
           <div id="zone-controls" class="zone-controls hidden">
             <span id="zone-count" aria-live="polite">0 sommet</span>
             <button id="zone-undo" type="button" class="button button-secondary" disabled>Annuler dernier</button>
@@ -102,6 +103,19 @@
             <h2 class="nav-card-title">Vos rails</h2>
             <div id="routes-list" class="list-empty">Aucun rail créé pour le moment.</div>
             <p class="muted small">Masquez ou affichez chaque rail sans le supprimer.</p>
+          </article>
+
+          <article class="card weather-card">
+            <div class="card-top"><span class="eyebrow">MÉTÉO MARINE · EN LIGNE</span></div>
+            <h2 class="nav-card-title">Vent et houle</h2>
+            <label class="weather-toggle"><input type="checkbox" id="weather-wind"> Vent à 10 m · nœuds</label>
+            <label class="weather-toggle"><input type="checkbox" id="weather-swell"> Houle · mètres</label>
+            <label class="weather-time-label" for="weather-time">Heure de prévision <span>(UTC)</span></label>
+            <select id="weather-time" disabled></select>
+            <button type="button" class="button button-secondary full-width" id="weather-refresh" disabled>Actualiser les prévisions</button>
+            <p class="small" id="weather-status" role="status" aria-live="polite">Activez une couche pour charger les prévisions.</p>
+            <p class="small">Flèche : direction vers laquelle le vent ou la houle se dirige. « de » : provenance en degrés vrais. Valeurs de modèle, pas des observations ; les positions sont approximatives et peuvent différer de la maille utilisée.</p>
+            <p class="small">Source : <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (usage non commercial). Requiert Internet ; la zone affichée est transmise au fournisseur. Prévisions incertaines : consultez les bulletins météo marins officiels avant de naviguer.</p>
           </article>
 
           <article class="card compass-card">
@@ -195,6 +209,11 @@
               <summary>Enregistrer rapidement ma position</summary>
               <p>Appuyez sur le bouton rouge « Marquer » sur la carte. Si une position simulée est active, elle est enregistrée immédiatement comme « Position simulée » avec la date et l’heure. Sinon, autorisez la localisation si demandé : une nouvelle position est demandée au téléphone et la précision estimée est indiquée si elle est disponible.</p>
               <p>Le point est visible et modifiable dans « Mes données », y compris hors connexion. En dehors de la simulation, si la position est indisponible ou l’accès refusé, aucun point n’est créé. Le téléphone peut utiliser une autre source de localisation que le GPS.</p>
+            </details>
+            <details>
+              <summary>Prévisions du vent et de la houle</summary>
+              <p>Dans « Navigation → Vent et houle », cochez Vent et/ou Houle. Choisissez l’heure UTC jusqu’à 5 jours puis déplacez ou zoomez la carte pour actualiser les valeurs de la zone. Décochez chaque couche pour la masquer. « Actualiser les prévisions » recharge les données.</p>
+              <p>La force du vent à 10 m est indiquée en nœuds, la hauteur significative de houle en mètres. Les flèches indiquent la direction du déplacement ; les degrés indiquent la provenance vraie. Les valeurs sont des prévisions ponctuelles Open-Meteo, non des observations ni une combinaison Windfinder, MARC ou LaMMA. Le fournisseur reçoit les coordonnées de la zone affichée. Internet est nécessaire et les prévisions ne sont pas conservées hors ligne. Vérifiez les bulletins météo marins officiels : les prévisions peuvent être incomplètes ou erronées, notamment près des côtes.</p>
             </details>
             <details>
               <summary>Créer et modifier un point</summary>
@@ -370,6 +389,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=guidage-sommets-1" defer></script>
+    <script src="./app.js?v=meteo-1" defer></script>
   </body>
 </html>

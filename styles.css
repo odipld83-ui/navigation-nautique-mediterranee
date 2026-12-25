@@ -186,6 +186,14 @@ dialog a{color:var(--aqua)}
 .zone-vertex{padding:9px 0 2px;border-top:1px solid #41606a}
 .zone-vertex .eyebrow{margin-bottom:6px;color:#ffb4d2}
 .zone-error{color:#ffb0ab;font-size:12px}
+.weather-card{background:linear-gradient(135deg,#144d68,#17345b);border-color:#4988a8}
+.weather-card .weather-toggle{display:flex;align-items:center;gap:8px;margin:10px 0;color:#fff;font-size:12px}
+.weather-card input{accent-color:#63dfc4}
+.weather-card .weather-time-label{display:block;color:#e0edf5;font-size:11px;margin:12px 0 5px}
+.weather-card select{width:100%;padding:9px;border:1px solid #6b9eb1;border-radius:7px;background:#0a2439;color:#fff;font:12px system-ui}
+.weather-card a{color:#b4edff}
+.weather-map-status{position:absolute;z-index:2;bottom:48px;left:12px;max-width:min(420px,calc(100% - 24px));padding:6px 9px;border-radius:8px;background:#102e48eb;color:#fff;font-size:10px;line-height:1.4;pointer-events:none}
+.weather-map-status[hidden]{display:none}
 @media(max-width:600px){
   .zone-controls{top:64px;left:58px;right:10px;justify-content:space-between;gap:3px;padding:6px}
   .zone-controls span{font-size:9px}
