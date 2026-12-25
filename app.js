@@ -7,7 +7,7 @@
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
   const ais = { enabled: false, socket: null, vessels: new Map(), names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null };
-  const weather = { wind: false, swell: false, samples: [], layers: {}, view: null, timer: null, controller: null, sequence: 0 };
+  const weather = { wind: false, swell: false, samples: [], layers: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null };
   const aisPositionTypes = new Set(["PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport", "LongRangeAisBroadcastMessage"]);
   const aisMaxAge = 10 * 60 * 1000;
   const state = {
@@ -1074,20 +1074,31 @@
     return `${time.toLocaleString("fr-FR", { timeZone: "UTC", year: "numeric", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} UTC`;
   }
 
-  function initWeatherTimes() {
-    const select = $("#weather-time"), start = Math.floor(Date.now() / 3600000) * 3600000;
-    select.replaceChildren();
-    for (let hour = 0; hour <= 120; hour++) {
-      const option = document.createElement("option");
-      const timestamp = start + hour * 3600000;
-      option.value = String(timestamp);
-      option.textContent = `${weatherTimestamp(timestamp)} · +${hour} h`;
-      select.appendChild(option);
+  function weatherTime() {
+    return weather.timelineStart + Number($("#weather-timeline").value) * 3600000;
+  }
+
+  function updateWeatherTimeline() {
+    const hour = Number($("#weather-timeline").value), time = weatherTime();
+    const elapsedDay = Math.floor(hour / 24);
+    const dayLabel = elapsedDay === 0 ? "Aujourd’hui" : elapsedDay === 1 ? "Demain" : `Dans ${elapsedDay} jours`;
+    $("#weather-timeline-time").textContent = `${dayLabel} · ${weatherTimestamp(time)}${hour === 0 ? " · maintenant" : ""}`;
+    $("#weather-timeline").setAttribute("aria-valuetext", `${dayLabel}, ${weatherTimestamp(time)}`);
+    if (weather.markerStart !== weather.timelineStart) {
+      weather.markerStart = weather.timelineStart;
+      $("#weather-day-markers").replaceChildren(...Array.from({ length: 6 }, (_, index) => {
+        const label = document.createElement("span");
+        const date = new Date(weather.timelineStart + index * 86400000);
+        label.textContent = index === 0 ? "Aujourd’hui" : date.toLocaleDateString("fr-FR", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+        return label;
+      }));
     }
+    $("#weather-play").textContent = weather.playTimer ? "❚❚ Pause" : "▶ Play";
+    $("#weather-play").setAttribute("aria-label", weather.playTimer ? "Mettre en pause les prévisions" : "Lire l’évolution des prévisions");
   }
 
   function weatherValue(sample, layer) {
-    const series = sample[layer], hour = Number($("#weather-time").value);
+    const series = sample[layer], hour = weatherTime();
     if (!series) return null;
     const index = series.time.findIndex(time => Date.parse(`${time}Z`) === hour);
     const value = series.value[index], direction = series.direction[index];
@@ -1097,8 +1108,9 @@
 
   function updateWeatherStatus() {
     const enabled = ["wind", "swell"].filter(layer => weather[layer]);
-    $("#weather-time").disabled = !enabled.length;
+    $("#weather-timeline").disabled = !enabled.length;
     $("#weather-refresh").disabled = !enabled.length;
+    $("#weather-play").disabled = !enabled.length || !weather.samples.length;
     if (!enabled.length) {
       $("#weather-status").textContent = "Activez une couche pour charger les prévisions.";
       $("#weather-map-status").hidden = true;
@@ -1111,11 +1123,18 @@
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
       return `${name} : ${count}/${weather.samples.length} points disponibles · chargé ${weatherTimestamp(data.fetchedAt)}${Date.now() - data.fetchedAt > 3600000 ? " · données anciennes, actualisez" : ""}`;
     });
-    const time = Number($("#weather-time").value);
+    const time = weatherTime();
     const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}. Heure du modèle non fournie.`;
     $("#weather-status").textContent = status;
     $("#weather-map-status").textContent = `Open-Meteo · ${status}`;
     $("#weather-map-status").hidden = false;
+  }
+
+  function stopWeatherPlayback() {
+    clearInterval(weather.playTimer);
+    weather.playTimer = null;
+    $("#weather-play").textContent = "▶ Play";
+    $("#weather-play").setAttribute("aria-label", "Lire l’évolution des prévisions");
   }
 
   function scheduleWeather(force = false) {
@@ -1124,9 +1143,11 @@
       clearTimeout(weather.timer);
       weather.controller?.abort();
       weather.sequence++;
+      stopWeatherPlayback();
       weather.view = null;
       weather.layers = {};
       weather.samples = [];
+      updateWeatherTimeline();
       updateWeatherStatus();
       renderOverlay();
       return;
@@ -2651,13 +2672,17 @@
   }
 
   function init() {
-    initWeatherTimes();
+    weather.timelineStart = Math.floor(Date.now() / 3600000) * 3600000;
+    updateWeatherTimeline();
     $("#weather-button").addEventListener("click", () => {
       const menu = $("#weather-menu"), opening = menu.hidden;
       menu.hidden = !opening;
       $("#weather-button").setAttribute("aria-expanded", String(opening));
       if (opening) {
-        initWeatherTimes();
+        stopWeatherPlayback();
+        weather.timelineStart = Math.floor(Date.now() / 3600000) * 3600000;
+        $("#weather-timeline").value = "0";
+        updateWeatherTimeline();
         for (const layer of ["wind", "swell"]) {
           weather[layer] = true;
           $(`#weather-${layer}`).checked = true;
@@ -2666,6 +2691,7 @@
       }
     });
     $("#weather-close").addEventListener("click", () => {
+      stopWeatherPlayback();
       $("#weather-menu").hidden = true;
       $("#weather-button").setAttribute("aria-expanded", "false");
     });
@@ -2676,7 +2702,33 @@
         scheduleWeather(true);
       });
     }
-    $("#weather-time").addEventListener("change", () => { updateWeatherStatus(); renderOverlay(); });
+    $("#weather-timeline").addEventListener("input", () => {
+      stopWeatherPlayback();
+      updateWeatherTimeline();
+      updateWeatherStatus();
+      renderOverlay();
+    });
+    $("#weather-play").addEventListener("click", () => {
+      if (weather.playTimer) {
+        stopWeatherPlayback();
+        updateWeatherTimeline();
+        return;
+      }
+      if (Number($("#weather-timeline").value) >= 120) $("#weather-timeline").value = "0";
+      weather.playTimer = setInterval(() => {
+        const nextHour = Number($("#weather-timeline").value) + 1;
+        if (nextHour > 120) {
+          stopWeatherPlayback();
+          updateWeatherTimeline();
+        } else {
+          $("#weather-timeline").value = String(nextHour);
+          updateWeatherTimeline();
+          updateWeatherStatus();
+          renderOverlay();
+        }
+      }, 700);
+      updateWeatherTimeline();
+    });
     $("#weather-refresh").addEventListener("click", () => scheduleWeather(true));
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
