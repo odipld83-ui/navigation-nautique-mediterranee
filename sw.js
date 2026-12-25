@@ -1,4 +1,4 @@
-const CACHE_NAME = "cap-mediterranee-v50";
+const CACHE_NAME = "cap-mediterranee-v51";
 const APP_FILES = ["./", "./index.html", "./styles.css?v=ais-facha-1", "./app.js?v=ais-facha-1", "./wrecks-mediterranean.json", "./wrecks-shom-mediterranean.json", "./supabase-config.js?v=private-sessions-5", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {
