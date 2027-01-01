@@ -1,0 +1,22 @@
+name: Vérifier l’application
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Vérifier la syntaxe
+        run: node --check app.js && node --check sw.js
+      - name: Tester la connexion et le mode hors ligne
+        run: node --test tests/auth.test.js

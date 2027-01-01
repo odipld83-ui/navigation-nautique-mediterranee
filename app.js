@@ -25,7 +25,7 @@
     heading: null, guide: false, compassMode: false, tracking: false, motionSamples: [],
     trackPoints: [], drag: null, pinch: null, pointers: new Map(), depthSamples: [],
     depthTimer: null, depthRequest: null, depthSequence: 0, lastDepthView: null,
-    db: null, dbName: "cap-mediterranee-guest", watchId: null, networkWatchId: null,
+    db: null, dbName: null, watchId: null, networkWatchId: null,
     locationCandidates: { gps: null, network: null }, locationErrors: { gps: null, network: null },
     account: null, authSession: null, sessions: [], sessionId: null,
     authMode: "login", syncTimer: null, syncStatus: new Map(), wrecks: [], selectedWreck: null
@@ -104,18 +104,6 @@
     return Boolean(config.url && config.anonKey);
   }
 
-  function localSessions() {
-    try {
-      return JSON.parse(localStorage.getItem("cap-local-sessions") || "[]");
-    } catch {
-      return [];
-    }
-  }
-
-  function persistLocalSessions() {
-    localStorage.setItem("cap-local-sessions", JSON.stringify(state.sessions));
-  }
-
   function renderAccount() {
     $("#account-button").textContent = state.account
       ? state.account.user_metadata?.username || state.account.username || "Mon compte"
@@ -134,7 +122,7 @@
     if (!state.sessions.length) {
       const option = document.createElement("option");
       option.value = "";
-      option.textContent = state.account ? "Aucune session" : "Session locale";
+      option.textContent = "Aucune session";
       select.appendChild(option);
     }
     for (const session of state.sessions) {
@@ -145,9 +133,7 @@
     }
     select.value = state.sessionId || "";
     const sync = state.syncStatus.get(state.sessionId);
-    $("#session-sync-state").textContent = state.account
-      ? sync?.message || "Session privée · synchronisation en attente"
-      : "Session locale · enregistrée uniquement sur cet appareil";
+    $("#session-sync-state").textContent = sync?.message || "Session privée · synchronisation en attente";
     $("#sync-now").hidden = !state.account;
     $("#sync-conflict-notice").textContent = state.account ? sync?.notice || "" : "";
     $("#sync-conflict-dismiss").hidden = !state.account || !sync?.notice;
@@ -189,9 +175,11 @@
 
   async function refreshAuthSession() {
     if (!state.authSession?.refresh_token) throw new Error("Reconnectez-vous pour synchroniser votre compte.");
+    const previousSession = state.authSession;
     const session = await supabaseRequest("auth/v1/token?grant_type=refresh_token", {
       method: "POST", authenticated: false, body: { refresh_token: state.authSession.refresh_token }
     });
+    if (state.authSession !== previousSession) throw new Error("Compte modifié pendant la connexion.");
     saveAuthSession({ ...session, user: session.user || state.account });
   }
 
@@ -318,7 +306,7 @@
 
   async function activateSession(session) {
     state.sessionId = session.id;
-    const owner = state.account?.id || "local";
+    const owner = state.account.id;
     state.dbName = `cap-mediterranee-${owner}-${session.id}`;
     state.points = [];
     state.routes = [];
@@ -331,8 +319,7 @@
     state.measurement = null;
     setMode("pan");
     renderAll();
-    if (state.account) localStorage.setItem(`cap-selected-session-${owner}`, session.id);
-    else localStorage.setItem("cap-selected-local-session", session.id);
+    localStorage.setItem(`cap-selected-session-${owner}`, session.id);
     await loadData();
     if (state.account) await restoreSessionSyncStatus();
     $("#guide-button").textContent = "◎ Rejoindre ce point";
@@ -397,27 +384,29 @@
       const session = state.sessions.find(item => item.id === selected) || state.sessions[0];
       await activateSession(session);
     }
+    unlockApp();
     $("#account-dialog").close();
     $("#account-message").textContent = "";
   }
 
-  async function setupLocalSessions() {
-    state.sessions = localSessions();
-    if (!state.sessions.length) {
-      state.sessions = [{ id: uid(), name: "Ma session locale" }];
-      persistLocalSessions();
-    }
-    const selected = localStorage.getItem("cap-selected-local-session");
-    const session = state.sessions.find(item => item.id === selected) || state.sessions[0];
-    await activateSession(session);
+  function lockApp() {
+    $("#app-shell").hidden = true;
+    $("[data-close-account]").classList.add("hidden");
+    if (!$("#account-dialog").open) $("#account-dialog").showModal();
+  }
+
+  function unlockApp() {
+    $("#app-shell").hidden = false;
+    $("[data-close-account]").classList.remove("hidden");
+    updateTiles();
   }
 
   async function initializeSessions() {
     let saved;
     try { saved = JSON.parse(localStorage.getItem("cap-auth-session") || "null"); }
     catch { saved = null; }
-    if (!saved?.user?.id) {
-      await setupLocalSessions();
+    if (!saved?.user?.id || !saved.access_token || !saved.refresh_token) {
+      lockApp();
       return;
     }
     state.authSession = saved;
@@ -432,6 +421,7 @@
     await loadData();
     await restoreSessionSyncStatus();
     renderAccount();
+    unlockApp();
     if (!configuredSupabase()) {
       $("#session-sync-state").textContent = "Hors ligne · données privées enregistrées sur cet appareil";
       return;
@@ -490,7 +480,13 @@
         return;
       }
       saveAuthSession(result);
-      await setupAccount(result.user);
+      try {
+        await setupAccount(result.user);
+      } catch (error) {
+        console.warn("Chargement du compte :", error);
+        await initializeSessions();
+        $("#account-dialog").close();
+      }
     } catch (error) {
       message.textContent = `Impossible de se connecter : ${error.message}`;
     }
@@ -508,7 +504,13 @@
       }
     }
     clearTimeout(state.syncTimer);
+    lockApp();
+    const accessToken = state.authSession?.access_token;
+    state.account = null;
+    state.authSession = null;
+    localStorage.removeItem("cap-auth-session");
     state.db?.close();
+    state.db = null;
     state.points = [];
     state.routes = [];
     state.tracks = [];
@@ -520,36 +522,31 @@
     state.guide = false;
     state.guideOrigin = null;
     renderAll();
-    try {
-      if (state.authSession?.access_token && configuredSupabase()) {
-        await supabaseRequest("auth/v1/logout", { method: "POST" });
-      }
-    } catch (error) {
-      console.warn("Déconnexion serveur :", error);
-    }
-    state.db?.close();
-    state.account = null;
-    state.authSession = null;
     state.syncStatus.clear();
     state.sessionId = null;
     state.sessions = [];
     state.guideOrigin = null;
-    localStorage.removeItem("cap-auth-session");
-    await setupLocalSessions();
-    $("#account-dialog").close();
+    state.authMode = "login";
+    $("#account-password").value = "";
+    $("#account-message").textContent = "";
+    renderAccount();
+    if (accessToken && configuredSupabase()) {
+      const config = window.SUPABASE_CONFIG || supabaseConfig;
+      try {
+        const response = await fetch(`${config.url.replace(/\/$/, "")}/auth/v1/logout`, {
+          method: "POST", headers: { apikey: config.anonKey, Authorization: `Bearer ${accessToken}` }
+        });
+        if (!response.ok) throw new Error(`Erreur serveur (${response.status}).`);
+      } catch (error) {
+        console.warn("Déconnexion serveur :", error);
+      }
+    }
   }
 
   async function createSession() {
     const name = window.prompt("Nom de la nouvelle session privée :", "Nouvelle session");
     if (!name?.trim()) return;
-    if (state.account) {
-      await createCloudSession(name.trim());
-    } else {
-      const session = { id: uid(), name: name.trim() };
-      state.sessions.push(session);
-      persistLocalSessions();
-      await activateSession(session);
-    }
+    await createCloudSession(name.trim());
   }
 
   async function selectSession(id) {
@@ -3149,7 +3146,12 @@
       renderAccount();
     });
     $("#account-form").addEventListener("submit", submitAccountForm);
-    document.querySelectorAll("[data-close-account]").forEach(button => button.addEventListener("click", () => $("#account-dialog").close()));
+    document.querySelectorAll("[data-close-account]").forEach(button => button.addEventListener("click", () => {
+      if (!$("#app-shell").hidden) $("#account-dialog").close();
+    }));
+    $("#account-dialog").addEventListener("cancel", event => {
+      if ($("#app-shell").hidden) event.preventDefault();
+    });
     $("#logout-button").addEventListener("click", logout);
     $("#new-session-button").addEventListener("click", () => createSession().catch(error => {
       $("#session-sync-state").textContent = `Impossible de créer la session : ${error.message}`;
@@ -3248,7 +3250,8 @@
     });
     initializeSessions().catch(error => {
       console.error("Base locale indisponible :", error);
-      $("#map-message").textContent = "Stockage local indisponible dans ce navigateur";
+      lockApp();
+      $("#account-message").textContent = "Stockage local indisponible dans ce navigateur.";
     });
   }
 

@@ -12,6 +12,7 @@
     <title>DSC Nav — Navigation nautique</title>
   </head>
   <body>
+    <div id="app-shell" hidden>
     <header class="topbar">
       <a class="brand" href="./" aria-label="DSC Nav, accueil">
         <span class="brand-mark">✦</span>
@@ -155,7 +156,7 @@
             <div class="card-top"><span class="eyebrow">POINTS DE ROUTE</span><span id="points-count" class="count">0</span></div>
             <div class="session-controls">
               <label for="session-select" class="eyebrow">SESSION PRIVÉE</label>
-              <select id="session-select" aria-label="Session privée"><option value="">Session locale · cet appareil</option></select>
+              <select id="session-select" aria-label="Session privée"><option value="">Aucune session</option></select>
               <button id="new-session-button" class="button button-secondary full-width">＋ Nouvelle session privée</button>
               <small id="session-sync-state" class="muted small" role="status">Les données locales restent sur cet appareil.</small>
               <button id="sync-now" class="button button-secondary full-width" type="button" hidden>Synchroniser maintenant</button>
@@ -289,13 +290,13 @@
             <details>
               <summary>Sessions, compte et partage</summary>
               <p>Dans « Mes données », choisissez une session ou créez-en une avec « Nouvelle session privée ». Sans compte, les données restent sur cet appareil. Avec un compte Supabase configuré, les points, rails, zones et traces de chaque session peuvent être synchronisés et retrouvés sur un autre appareil connecté au même compte. « Exporter » crée un fichier JSON ; « Importer » ajoute ses données à la session ouverte. Un élément ayant le même identifiant est remplacé.</p>
-              <p>Le bouton « Connexion » propose un compte par pseudo et mot de passe si le service de comptes a été configuré ; sinon seules les sessions locales sont disponibles. La connexion est conservée jusqu’à la déconnexion ou à son expiration. Sans e-mail ni téléphone, un mot de passe perdu ne peut pas être récupéré.</p>
+              <p>Un compte par pseudo et mot de passe est nécessaire pour accéder à l’application. La connexion est mémorisée sur cet appareil jusqu’à la déconnexion. Sans e-mail ni téléphone, un mot de passe perdu ne peut pas être récupéré.</p>
             </details>
             <details>
               <summary>Hors connexion</summary>
               <p>Ouvrez d’abord l’application en ligne et laissez son cache s’installer. Ensuite, l’application, le catalogue d’épaves et les données locales peuvent être rouverts sans réseau. Le GPS dépend toujours du téléphone, de l’autorisation et de la réception satellite. Les fonds de carte et les profondeurs ne sont pas garantis hors ligne.</p>
               <p>Dans une session de compte déjà ouverte sur cet appareil, les modifications sont conservées localement puis synchronisées quand la connexion revient et que l’application est ouverte. Dans « Mes données », vérifiez que le message indique « synchronisée » ; vous pouvez aussi toucher « Synchroniser maintenant ». Si un même élément a été modifié sur deux appareils, un message signale le conflit et des versions sont conservées : vérifiez les éléments nommés « conflit local » et les suppressions, puis touchez « J’ai vérifié les conflits ».</p>
-              <p>Une première connexion au compte nécessite Internet. Sans Supabase configuré ou sans compte connecté, les sessions restent locales et ne sont pas envoyées aux autres appareils. Exportez régulièrement vos données ; ne supprimez pas les données du navigateur avant synchronisation.</p>
+              <p>Une première connexion au compte nécessite Internet et la configuration de Supabase. Après déconnexion, une nouvelle connexion est obligatoire. Exportez régulièrement vos données ; ne supprimez pas les données du navigateur avant synchronisation.</p>
             </details>
             <details>
               <summary>Réglages et sécurité</summary>
@@ -306,6 +307,7 @@
         </section>
       </aside>
     </main>
+    </div>
 
     <dialog id="edit-dialog">
       <form method="dialog" id="edit-form">
@@ -413,6 +415,6 @@
       </form>
     </dialog>
     <script src="./supabase-config.js?v=private-sessions-5" defer></script>
-    <script src="./app.js?v=marine-map-3" defer></script>
+    <script src="./app.js?v=account-required-1" defer></script>
   </body>
 </html>
