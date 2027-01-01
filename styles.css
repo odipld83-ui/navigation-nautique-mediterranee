@@ -181,6 +181,7 @@ dialog a{color:var(--aqua)}
 .zone-controls:not(.hidden)~.map-message{display:none}
 .zone-primary{background:#ffb4d2;color:#49132e;border-color:#ffb4d2}
 #zone-button.active{background:#a81b60;border-color:#a81b60}
+.overlay{color-scheme:only light}
 .overlay.drawing-zone .interactive{pointer-events:none}
 #zone-dialog{max-height:calc(100dvh - 24px);overflow:auto}
 .zone-vertex{padding:9px 0 2px;border-top:1px solid #41606a}

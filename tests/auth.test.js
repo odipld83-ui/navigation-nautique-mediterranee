@@ -127,6 +127,13 @@ test("connexion obligatoire, restauration hors ligne et déconnexion", { timeout
   await waitFor('!document.querySelector("#app-shell").hidden && !document.querySelector("#account-dialog").open');
   assert.equal(await evaluate('localStorage.getItem("cap-selected-session-user-1")'), "session-1");
 
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, sessionId);
+  await send("Emulation.setAutoDarkModeOverride", { enabled: true }, sessionId);
+  assert.deepEqual((await evaluate('getComputedStyle(document.querySelector("#overlay")).colorScheme')).split(" ").sort(), ["light", "only"]);
+  assert.equal(await evaluate('getComputedStyle(document.documentElement).colorScheme'), "dark");
+  await send("Emulation.setAutoDarkModeOverride", { enabled: false }, sessionId);
+  await send("Emulation.setEmulatedMedia", { features: [] }, sessionId);
+
   await evaluate(`new Promise((resolve, reject) => {
     const request = indexedDB.open("cap-mediterranee-user-1-session-1");
     request.onerror = () => reject(request.error);
