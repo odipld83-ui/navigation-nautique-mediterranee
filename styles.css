@@ -230,3 +230,4 @@ dialog a{color:var(--aqua)}
 .sync-conflict-notice{color:#ffd7a3;font-size:11px;line-height:1.5}
 @media(min-width:851px){.map-tools{right:140px}}
 @media(max-width:850px){.quick-point-button{top:10px;right:10px}}
+#app-shell[hidden]{display:none}
