@@ -1587,8 +1587,12 @@
     const rect = map.getBoundingClientRect();
     svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     svg.replaceChildren();
+    // Anchor text on physical pixels so that glyphs are not smeared across two of them.
+    const ratio = window.devicePixelRatio || 1;
+    const snap = value => Math.round(value * ratio) / ratio;
+    const snapPosition = position => ({ x: snap(position.x), y: snap(position.y) });
     for (const sample of weather.samples) {
-      const pos = screenPosition(sample);
+      const pos = snapPosition(screenPosition(sample));
       if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
       let offset = 0;
       for (const layer of ["wind", "swell", "current"]) {
@@ -1623,7 +1627,7 @@
         const x = Math.max(0, Math.min(rect.width - width, position.x + 8));
         const y = Math.max(0, Math.min(rect.height - 23, position.y - 28));
         marker.appendChild(svgElement("rect", { x, y, width, height: "23", rx: "5", fill: "#683996" }));
-        const label = svgElement("text", { x: x + 7, y: y + 15, fill: "#fff", "font-size": "10", "font-weight": "700" });
+        const label = svgElement("text", { x: snap(x + 7), y: snap(y + 15), fill: "#fff", "font-size": "10", "font-weight": "700" });
         label.textContent = text;
         marker.appendChild(label);
         svg.appendChild(marker);
@@ -1655,9 +1659,9 @@
       const pos = screenPosition(sounding);
       if (pos.x < 0 || pos.y < 0 || pos.x > rect.width || pos.y > rect.height) continue;
       const label = svgElement("text", {
-        x: pos.x, y: pos.y, fill: "#ffffff", "font-size": "12", "font-weight": "800",
+        x: snap(pos.x), y: snap(pos.y), fill: "#ffffff", "font-size": "12", "font-weight": "800",
         "text-anchor": "middle", "dominant-baseline": "central", stroke: "#073441",
-        "stroke-width": "4", "paint-order": "stroke", class: "sounding-label"
+        "stroke-width": "2", "stroke-linejoin": "round", "paint-order": "stroke", class: "sounding-label"
       });
       label.textContent = `≈${sounding.depth.toFixed(1)} m`;
       svg.appendChild(label);
@@ -1686,7 +1690,7 @@
         svg.appendChild(handle);
       }
       const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const label = svgElement("text", { x: middle.x + 7, y: middle.y - 7, fill: "#073c45", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke" });
+      const label = svgElement("text", { x: snap(middle.x + 7), y: snap(middle.y - 7), fill: "#073c45", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "1.5", "stroke-linejoin": "round", "paint-order": "stroke" });
       label.textContent = `${route.name} · ${route.bearing.toFixed(0)}° · ${dualDistanceLabel(route.length)}`;
       svg.appendChild(label);
     }
@@ -1720,11 +1724,11 @@
     }
     for (const point of state.points) {
       if (point.hidden) continue;
-      const pos = screenPosition(point);
+      const pos = snapPosition(screenPosition(point));
       const selected = point.id === state.activeTarget;
       const marker = svgElement("g", { class: "interactive", "data-type": "point", "data-id": point.id, transform: `translate(${pos.x} ${pos.y})` });
       marker.appendChild(svgElement("circle", { r: selected ? "10" : "8", fill: selected ? "#f09b47" : "#08a38d", stroke: "#fff", "stroke-width": "2" }));
-      const label = svgElement("text", { x: "12", y: "4", fill: "#10343e", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "3", "paint-order": "stroke", "pointer-events": "none" });
+      const label = svgElement("text", { x: "12", y: "4", fill: "#10343e", "font-size": "11", "font-weight": "700", stroke: "#fff", "stroke-width": "1.5", "stroke-linejoin": "round", "paint-order": "stroke", "pointer-events": "none" });
       label.textContent = point.name;
       marker.appendChild(label);
       svg.appendChild(marker);
