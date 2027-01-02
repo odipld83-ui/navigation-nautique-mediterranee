@@ -18,5 +18,9 @@ jobs:
           node-version: 22
       - name: Vérifier la syntaxe
         run: node --check app.js && node --check sw.js
+      - name: Installer le parseur XML de test
+        run: npm ci --ignore-scripts
+      - name: Tester le diagnostic WW3
+        run: npm run test:ww3-diagnostic
       - name: Tester la connexion et le mode hors ligne
         run: node --test tests/auth.test.js

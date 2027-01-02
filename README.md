@@ -51,6 +51,23 @@ Dans les paramètres du dépôt GitHub, ajoutez les variables d’Actions `SUPAB
 
 Après une première connexion au compte et le chargement de la session sur l’appareil, les modifications des points, rails, zones et traces sont conservées localement hors ligne. À la réouverture ou au retour du réseau lorsque l’application est ouverte, elles sont fusionnées avec la session distante. La synchronisation compare les versions et conserve une copie nommée « conflit local » si un même élément a été modifié différemment sur deux appareils. En cas de conflit entre modification et suppression, l’élément modifié est conservé et le conflit est signalé. Vérifiez le message « synchronisée » dans Mes données et les conflits signalés. Les modifications restent sur l’appareil si le réseau ou la connexion au compte est indisponible. Gardez les deux appareils à jour, et exportez régulièrement vos données.
 
+## Diagnostic du catalogue WW3
+
+Cette fonction temporaire ne modifie pas l’application et ne fournit aucune prévision. Avec le secret serveur `METEO_FRANCE_API_KEY`, elle lit le catalogue WCS Météo-France (cache de cinq minutes), sélectionne exclusivement les trois champs mer totale du dernier réseau selon leurs titres et consulte leurs descriptions. Elle renvoie identifiants, titres, unités, axes, bornes, vecteurs de résolution et échéances reconnues ; ces valeurs ne sont pas interprétées comme une validation des unités ou de la convention de direction. Si un titre est absent ou ambigu, elle renvoie les candidats du dernier réseau sans choisir arbitrairement.
+
+Pour chaque champ dont les axes et échéances sont reconnus, elle teste une petite zone de Toulon (43,03–43,07° N, 5,93–5,97° E), à l’échéance disponible la plus proche de l’heure de l’appel : GeoTIFF puis GRIB si nécessaire. Seuls le statut, le type, le nombre d’octets lus, certains en-têtes et la validité de la signature sont renvoyés ; aucun fichier binaire n’est transmis. Une lecture supérieure à 8 Mio est interrompue et signalée. Si les métadonnées sont insuffisantes, le test est ignoré et son motif indiqué. Les coefficients temporels numériques ne sont utilisés que si leurs extrêmes correspondent aux bornes temporelles décrites ; les autres valeurs restent visibles dans `grid`.
+
+Avant l’appel, les espaces et retours à la ligne autour du secret, ainsi qu’un éventuel préfixe `Bearer `, sont retirés. Les erreurs de catalogue indiquent sans exposer la clé : `key_length` (longueur après nettoyage), `bearer_prefix` et `jwt_format` (`oui`/`non`). En cas d'erreur HTTP de catalogue, un extrait limité aux messages reconnus est affiché ; les autres contenus sont masqués.
+
+Depuis un téléphone :
+
+1. Sur GitHub, dans cette branche, ouvrez `supabase/functions/ww3-diagnostic/index.ts`, puis copiez tout son contenu.
+2. Dans le tableau de bord Supabase, ouvrez **Edge Functions → ww3-diagnostic**, puis l’éditeur de code ; remplacez le contenu par le code copié et choisissez **Deploy**. Vérifiez que le secret `METEO_FRANCE_API_KEY` est toujours présent dans les secrets des Edge Functions.
+3. Dans **Details**, désactivez temporairement **Enforce JWT Verification** (ou **Verify JWT with legacy secret**) et enregistrez si nécessaire. La fonction est publique tant que cette option est désactivée : toute personne connaissant son URL peut consommer votre quota Météo-France.
+4. Ouvrez `https://tvkexcpafjrnptkgsvic.supabase.co/functions/v1/ww3-diagnostic`. Transmettez uniquement le JSON, jamais la clé. Après le diagnostic, réactivez la vérification JWT ou supprimez cette fonction temporaire dans Supabase.
+
+Le réseau est extrait des identifiants qui contiennent une date au format `___AAAA-MM-JJThh.mm.ssZ`. L’absence de réseau reconnu est signalée comme une erreur.
+
 ## Première publication sur GitHub Pages
 
 Une activation initiale est nécessaire : l’installation GitHub utilisée pour créer le dépôt ne dispose pas du droit d’activer Pages. Dans **Settings → Pages** du dépôt, sélectionnez **GitHub Actions** comme source de publication. Ensuite, relancez le workflow **Publier sur GitHub Pages** dans l’onglet **Actions**. Les mises à jour de `main` seront publiées automatiquement.

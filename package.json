@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "test:ww3-diagnostic": "node --disable-warning=ExperimentalWarning --test tests/ww3-diagnostic.test.js"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "0.9.12"
+  }
+}
