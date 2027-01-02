@@ -51,6 +51,20 @@ Dans les paramètres du dépôt GitHub, ajoutez les variables d’Actions `SUPAB
 
 Après une première connexion au compte et le chargement de la session sur l’appareil, les modifications des points, rails, zones et traces sont conservées localement hors ligne. À la réouverture ou au retour du réseau lorsque l’application est ouverte, elles sont fusionnées avec la session distante. La synchronisation compare les versions et conserve une copie nommée « conflit local » si un même élément a été modifié différemment sur deux appareils. En cas de conflit entre modification et suppression, l’élément modifié est conservé et le conflit est signalé. Vérifiez le message « synchronisée » dans Mes données et les conflits signalés. Les modifications restent sur l’appareil si le réseau ou la connexion au compte est indisponible. Gardez les deux appareils à jour, et exportez régulièrement vos données.
 
+## Diagnostic du catalogue WW3
+
+Cette fonction temporaire ne modifie pas l’application et ne fournit aucune prévision. Elle consulte le catalogue WCS Météo-France avec le secret serveur `METEO_FRANCE_API_KEY`. Elle renvoie les identifiants, titres et réseaux, sans la clé.
+
+Depuis un téléphone :
+
+1. Sur GitHub, dans cette branche, ouvrez `supabase/functions/ww3-diagnostic/index.ts`, puis copiez tout son contenu.
+2. Dans le tableau de bord Supabase, sélectionnez le projet, ouvrez **Edge Functions**, puis **Deploy a new function** et **Via Editor**.
+3. Nommez la fonction `ww3-diagnostic`, remplacez le code de l’éditeur par le contenu copié, puis choisissez **Deploy function**.
+4. Ouvrez la fonction, puis **Details** ; désactivez temporairement **Enforce JWT Verification** (ou **Verify JWT with legacy secret**) et enregistrez. Cette fonction devient publique : toute personne connaissant son URL peut consommer votre quota Météo-France.
+5. Ouvrez `https://<PROJECT_REF>.supabase.co/functions/v1/ww3-diagnostic` en remplaçant `<PROJECT_REF>` par la référence de votre projet Supabase. Transmettez uniquement la liste JSON, jamais la clé. Après le diagnostic, réactivez la vérification JWT ou supprimez cette fonction temporaire dans Supabase.
+
+Le réseau est extrait des identifiants qui contiennent une date au format `___AAAA-MM-JJThh.mm.ssZ`. Il vaut `null` si aucun réseau reconnu n’est présent ; la compatibilité avec le catalogue réel reste à vérifier.
+
 ## Première publication sur GitHub Pages
 
 Une activation initiale est nécessaire : l’installation GitHub utilisée pour créer le dépôt ne dispose pas du droit d’activer Pages. Dans **Settings → Pages** du dépôt, sélectionnez **GitHub Actions** comme source de publication. Ensuite, relancez le workflow **Publier sur GitHub Pages** dans l’onglet **Actions**. Les mises à jour de `main` seront publiées automatiquement.
