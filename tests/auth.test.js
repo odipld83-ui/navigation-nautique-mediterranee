@@ -9,6 +9,7 @@ const { once } = require("node:events");
 
 test("connexion obligatoire, restauration hors ligne et déconnexion", { timeout: 60000 }, async t => {
   const root = path.resolve(__dirname, "..");
+  const waveRequests = [];
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
     if (url.pathname === "/supabase-config.js") {
@@ -29,6 +30,14 @@ test("connexion obligatoire, restauration hors ligne et déconnexion", { timeout
       } else if (url.pathname.endsWith("/navigation_sessions")) {
         const session = { id: "session-1", name: "Ma session", data: { points: [], routes: [], tracks: [], zones: [] }, updated_at: "2027-01-01" };
         response.end(JSON.stringify([session]));
+      } else if (url.pathname.endsWith("/ww3-waves")) {
+        waveRequests.push(request.headers.authorization);
+        const time = url.searchParams.get("time");
+        const count = url.searchParams.get("cols") * url.searchParams.get("rows") + 1;
+        const meta = { run: new Date(Date.now() - 6 * 3600000).toISOString(), first: new Date(Date.now() - 6 * 3600000).toISOString(), last: new Date(Date.now() + 66 * 3600000).toISOString(), time };
+        response.end(JSON.stringify(Date.parse(time) > Date.parse(meta.last)
+          ? { ...meta, available: false, reason: "beyond" }
+          : { ...meta, available: true, points: Array(count).fill([1.2, 240, 6]) }));
       } else {
         response.end("{}");
       }
@@ -174,4 +183,16 @@ test("connexion obligatoire, restauration hors ligne et déconnexion", { timeout
   await evaluate('document.querySelector("#account-mode-toggle").click()');
   await submit("password123");
   await waitFor('!document.querySelector("#app-shell").hidden && !document.querySelector("#account-dialog").open');
+
+  await evaluate('document.querySelector("#weather-button").click()');
+  await waitFor('document.querySelector("#wave-values").textContent.includes("Hs 1.2 m · période moyenne 6.0 s · de 240°")');
+  assert.match(await evaluate('document.querySelector("#wave-run").textContent'), /^Modèle édité le .*UTC/);
+  assert.equal(await evaluate('document.querySelector("#overlay .forecast-swell text").textContent'), "Hs 1.2 m · 6 s · de 240°");
+  assert.match(await evaluate('document.querySelector("#overlay .forecast-swell path").getAttribute("transform")'), /rotate\(60\)/);
+  assert.equal(waveRequests.at(-1), "Bearer access");
+  assert.equal(await evaluate('performance.getEntriesByType("resource").some(entry => entry.name.includes("wave_height"))'), false);
+  await evaluate(`const timeline = document.querySelector("#weather-timeline");
+    timeline.value = "100"; timeline.dispatchEvent(new Event("input"));`);
+  await waitFor('document.querySelector("#wave-values").textContent.includes("au-delà des échéances")');
+  assert.equal(await evaluate('document.querySelector("#overlay .forecast-swell")'), null);
 });

@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "test:ww3-waves": "node --test tests/ww3-waves.test.js"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "geotiff": "2.1.3"
+  }
+}
