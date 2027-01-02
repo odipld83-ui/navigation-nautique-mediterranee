@@ -7,7 +7,7 @@
   const tileLayer = $("#tiles");
   const stores = ["points", "routes", "tracks", "zones"];
   const ais = { enabled: false, socket: null, vessels: new Map(), sources: { openwaters: new Map(), facha: new Map() }, names: new Map(), desired: "", subscribed: "", bounds: null, timer: null, retry: null, expiry: null, connectTimeout: null, openStatus: "", fachaStatus: "", fachaTimer: null, fachaController: null, fachaSequence: 0, fachaLastRequest: 0 };
-  const weather = { wind: false, swell: false, marine: false, samples: [], layers: {}, marineData: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null };
+  const weather = { wind: false, swell: false, marine: false, samples: [], layers: {}, marineData: {}, view: null, timer: null, controller: null, sequence: 0, timelineStart: 0, markerStart: null, playTimer: null, waves: { cache: new Map(), meta: null, timer: null, controller: null, sequence: 0, requestedAt: 0 } };
   const weatherColors = {
     wind: [{ value: 0, color: "#155f83" }, { value: 10, color: "#166a51" }, { value: 20, color: "#745912" }, { value: 30, color: "#8b420f" }, { value: 40, color: "#982b32" }],
     swell: [{ value: 0, color: "#155f83" }, { value: 1, color: "#166a51" }, { value: 2, color: "#745912" }, { value: 3, color: "#8b420f" }, { value: 5, color: "#982b32" }]
@@ -1262,7 +1262,96 @@
     const index = series.time.findIndex(time => Date.parse(`${time}Z`) === hour);
     const value = series.value[index], direction = series.direction[index];
     if (index < 0 || !Number.isFinite(value) || value < 0 || !Number.isFinite(direction) || direction < 0 || direction > 360) return null;
-    return { value, direction };
+    return { value, direction, period: series.period?.[index] };
+  }
+
+  function updateWaveReadout() {
+    $("#wave-readout").hidden = !weather.swell;
+    $("#wave-credit").hidden = !weather.swell;
+    if (!weather.swell) return;
+    const data = weather.layers.swell;
+    const center = data?.time && Date.parse(data.time) === weatherTime() ? data.center : null;
+    $("#wave-values").textContent = !data || data.loading ? "Vagues WW3 : chargement…"
+      : data.error ? `Vagues WW3 : ${data.error}`
+        : center ? `Vagues WW3 au centre : Hs ${center[0].toFixed(1)} m · période moyenne ${center[2].toFixed(1)} s · de ${center[1]}°`
+          : "Vagues WW3 au centre : indisponible (terre ou hors emprise)";
+    $("#wave-run").textContent = data?.run ? `Modèle édité le ${weatherTimestamp(data.run)}` : "Date d’édition du modèle : non reçue";
+  }
+
+  function applyWaves(data) {
+    const count = weather.samples.length;
+    weather.samples.forEach((sample, index) => {
+      const point = data.available && data.points[index];
+      if (point) sample.swell = { time: [data.time.replace(/(\.000)?Z$/, "")], value: [point[0]], direction: [point[1]], period: [point[2]] };
+      else delete sample.swell;
+    });
+    const reasons = { outside: "indisponible hors emprise Méditerranée", beyond: "indisponible au-delà des échéances du modèle" };
+    weather.layers.swell = data.available
+      ? { fetchedAt: data.fetchedAt, run: data.run, time: data.time, center: data.points[count] }
+      : { fetchedAt: data.fetchedAt, run: data.run, error: reasons[data.reason] || "indisponible à cette heure" };
+    updateWeatherStatus();
+    renderOverlay();
+  }
+
+  function cancelWaves() {
+    clearTimeout(weather.waves.timer);
+    weather.waves.controller?.abort();
+    weather.waves.sequence++;
+  }
+
+  // Les vagues sont chargées pour la seule zone visible et l'échéance affichée (économie de données).
+  function loadWaves(delay = 0) {
+    const view = weather.view;
+    if (!weather.swell || !view || !weather.samples.length) return;
+    cancelWaves();
+    const sequence = weather.waves.sequence, time = weatherTime(), cols = view.width < 500 ? 2 : 3, rows = 3;
+    const northWest = unproject({ x: view.x - view.width / 2, y: view.y - view.height / 2 }, view.zoom);
+    const southEast = unproject({ x: view.x + view.width / 2, y: view.y + view.height / 2 }, view.zoom);
+    const params = new URLSearchParams({
+      west: northWest.lon.toFixed(5), south: southEast.lat.toFixed(5), east: southEast.lon.toFixed(5), north: northWest.lat.toFixed(5),
+      cols, rows, time: new Date(time).toISOString()
+    }).toString();
+    const fresh = entry => entry && Date.now() - entry.fetchedAt < 600000;
+    const hit = weather.waves.cache.get(params);
+    if (fresh(hit)) return applyWaves(hit);
+    const meta = weather.waves.meta;
+    if (fresh(meta) && (time > Date.parse(meta.last) || time < Date.parse(meta.first))) {
+      return applyWaves({ ...meta, available: false, reason: time > Date.parse(meta.last) ? "beyond" : "before" });
+    }
+    for (const sample of weather.samples) delete sample.swell;
+    weather.layers.swell = { loading: true };
+    updateWeatherStatus();
+    renderOverlay();
+    weather.waves.timer = setTimeout(async () => {
+      const controller = new AbortController();
+      weather.waves.controller = controller;
+      weather.waves.requestedAt = Date.now();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      try {
+        const config = window.SUPABASE_CONFIG || supabaseConfig;
+        if (!configuredSupabase()) throw new Error("service non configuré");
+        if (state.authSession?.expires_at < Date.now() + 60000) await refreshAuthSession();
+        const response = await fetch(`${config.url.replace(/\/$/, "")}/functions/v1/ww3-waves?${params}`, {
+          headers: { apikey: config.anonKey, Authorization: `Bearer ${state.authSession?.access_token}` }, signal: controller.signal
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(response.status === 404 ? "fonction Supabase ww3-waves non déployée" : data?.error || `service indisponible (${response.status})`);
+        if (!data || !Number.isFinite(Date.parse(data.run)) || (data.available && (!Array.isArray(data.points) || data.points.length !== cols * rows + 1))) throw new Error("réponse incomplète");
+        if (sequence !== weather.waves.sequence) return;
+        const entry = { ...data, fetchedAt: Date.now() };
+        if (weather.waves.cache.size >= 150) weather.waves.cache.clear();
+        weather.waves.cache.set(params, entry);
+        weather.waves.meta = { run: data.run, first: data.first, last: data.last, fetchedAt: entry.fetchedAt };
+        applyWaves(entry);
+      } catch (error) {
+        if (sequence !== weather.waves.sequence) return;
+        weather.layers.swell = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error instanceof TypeError ? "réseau ou accès au service indisponible" : error.message || "réseau indisponible" };
+        updateWeatherStatus();
+        renderOverlay();
+      } finally {
+        clearTimeout(timeout);
+      }
+    }, delay);
   }
 
   function updateWeatherStatus() {
@@ -1272,6 +1361,7 @@
     $("#weather-refresh").disabled = !active;
     $("#weather-play").disabled = !active || (!weather.samples.length && !weather.marineData.current && !weather.marineData.tide);
     updateMarineReadout();
+    updateWaveReadout();
     if (!enabled.length) {
       $("#weather-status").textContent = weather.marine
         ? `${marineLayerStatus("current")} · ${marineLayerStatus("tide")} · prévision ${weatherTimestamp(weatherTime())}.`
@@ -1280,8 +1370,11 @@
       $("#weather-map-status").hidden = !weather.marine;
       return;
     }
+    const names = { wind: "Vent Open-Meteo", swell: "Vagues WW3" };
+    const run = weather.swell && weather.layers.swell?.run;
+    const runText = run ? ` · modèle vagues édité le ${weatherTimestamp(run)}` : "";
     const parts = enabled.map(layer => {
-      const name = layer === "wind" ? "Vent" : "Vagues Hs", data = weather.layers[layer];
+      const name = names[layer], data = weather.layers[layer];
       if (!data || data.loading) return `${name} : chargement…`;
       if (data.error) return `${name} : ${data.error}`;
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
@@ -1289,10 +1382,10 @@
     });
     const time = weatherTime();
     if (weather.marine) parts.push(marineLayerStatus("current"), marineLayerStatus("tide"));
-    const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}. Heure du modèle non fournie.`;
+    const status = `${parts.join(" | ")}. Prévision ${weatherTimestamp(time)}${time < Date.now() - 3600000 ? " · échéance passée" : ""}${runText}.${weather.wind ? " Heure du modèle de vent non fournie." : ""}`;
     $("#weather-status").textContent = status;
     const shortStatus = enabled.map(layer => {
-      const name = layer === "wind" ? "Vent" : "Vagues Hs", data = weather.layers[layer];
+      const name = names[layer], data = weather.layers[layer];
       if (!data || data.loading) return `${name} : chargement…`;
       if (data.error) return `${name} : ${data.error}`;
       const count = weather.samples.filter(sample => weatherValue(sample, layer)).length;
@@ -1301,7 +1394,7 @@
     if (weather.marine) shortStatus.push(marineLayerStatus("current"), marineLayerStatus("tide"));
     const fetchTimes = enabled.map(layer => weather.layers[layer]?.fetchedAt).filter(Number.isFinite);
     const oldestFetch = fetchTimes.length ? ` · plus ancien chargement ${weatherTimestamp(Math.min(...fetchTimes))}` : "";
-    $("#weather-map-status").textContent = `Open-Meteo · ${shortStatus.join(" | ")}${oldestFetch}${time < Date.now() - 3600000 ? " · échéance passée" : ""} · heure du modèle inconnue`;
+    $("#weather-map-status").textContent = `${shortStatus.join(" | ")}${oldestFetch}${time < Date.now() - 3600000 ? " · échéance passée" : ""}${runText}`;
     $("#weather-map-status").hidden = false;
   }
 
@@ -1358,6 +1451,7 @@
   function scheduleWeather(force = false) {
     const enabled = weather.wind || weather.swell || weather.marine;
     if (!enabled) {
+      cancelWaves();
       clearTimeout(weather.timer);
       weather.controller?.abort();
       weather.sequence++;
@@ -1378,6 +1472,7 @@
     const old = weather.view;
     if (!force && old && old.zoom === view.zoom && old.width === view.width && old.height === view.height
       && Math.hypot(old.x - view.x, old.y - view.y) < 100) return;
+    cancelWaves();
     clearTimeout(weather.timer);
     weather.controller?.abort();
     weather.sequence++;
@@ -1413,32 +1508,29 @@
       }
     }
     weather.samples = samples;
-    const loadLayer = async layer => {
-      const wind = layer === "wind";
+    const loadWind = async () => {
       const params = new URLSearchParams({
         latitude: samples.map(point => point.lat.toFixed(5)).join(","),
         longitude: samples.map(point => point.lon.toFixed(5)).join(","),
-        hourly: wind ? "wind_speed_10m,wind_direction_10m" : "wave_height,wave_direction",
-        forecast_days: "6", timezone: "GMT", cell_selection: "sea",
-        ...(wind ? { wind_speed_unit: "kn" } : {})
+        hourly: "wind_speed_10m,wind_direction_10m",
+        forecast_days: "6", timezone: "GMT", cell_selection: "sea", wind_speed_unit: "kn"
       });
       try {
-        const response = await fetch(`https://${wind ? "api" : "marine-api"}.open-meteo.com/v1/${wind ? "forecast" : "marine"}?${params}`, { signal: controller.signal });
+        const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, { signal: controller.signal });
         if (!response.ok) throw new Error(`service indisponible (${response.status})`);
         const result = await response.json();
         if (!Array.isArray(result) || result.length !== samples.length) throw new Error("réponse incomplète");
-        const fields = wind ? ["wind_speed_10m", "wind_direction_10m"] : ["wave_height", "wave_direction"];
         for (const [index, item] of result.entries()) {
           const hourly = item.hourly;
-          if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly[fields[0]]) || !Array.isArray(hourly[fields[1]])) throw new Error("réponse incomplète");
-          samples[index][layer] = { time: hourly.time, value: hourly[fields[0]], direction: hourly[fields[1]] };
+          if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.wind_speed_10m) || !Array.isArray(hourly.wind_direction_10m)) throw new Error("réponse incomplète");
+          samples[index].wind = { time: hourly.time, value: hourly.wind_speed_10m, direction: hourly.wind_direction_10m };
         }
         if (sequence !== weather.sequence) return;
-        weather.layers[layer] = { fetchedAt: Date.now() };
+        weather.layers.wind = { fetchedAt: Date.now() };
       } catch (error) {
         if (sequence !== weather.sequence) return;
-        for (const sample of samples) delete sample[layer];
-        weather.layers[layer] = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error.message || "réseau indisponible" };
+        for (const sample of samples) delete sample.wind;
+        weather.layers.wind = { error: controller.signal.aborted ? "délai dépassé ou réseau indisponible" : error.message || "réseau indisponible" };
       }
       if (sequence === weather.sequence) {
         updateWeatherStatus();
@@ -1484,7 +1576,8 @@
         renderOverlay();
       }
     };
-    await Promise.all([...["wind", "swell"].filter(layer => weather[layer]).map(loadLayer), ...(weather.marine ? ["current", "tide"].map(loadMarine) : [])]);
+    loadWaves();
+    await Promise.all([...(weather.wind ? [loadWind()] : []), ...(weather.marine ? ["current", "tide"].map(loadMarine) : [])]);
     clearTimeout(timeout);
   }
 
@@ -1601,14 +1694,14 @@
         if (!data) continue;
         const group = svgElement("g", { transform: `translate(${pos.x} ${pos.y + offset})`, "pointer-events": "none" });
         group.setAttribute("class", `forecast-${layer}`);
-        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: layer === "current" ? "150" : "130", height: "23", rx: "5", fill: layer === "current" ? "#205681" : weatherColor(layer, data.value) }));
+        group.appendChild(svgElement("rect", { x: "-18", y: "-13", width: layer === "current" ? "150" : layer === "swell" ? "160" : "130", height: "23", rx: "5", fill: layer === "current" ? "#205681" : weatherColor(layer, data.value) }));
         const arrow = svgElement("path", { d: "M0,-8 L-5,4 L0,1 L5,4 Z", fill: "#fff", transform: `rotate(${(data.direction + (layer === "current" ? 0 : 180)) % 360})` });
         group.appendChild(arrow);
         const label = svgElement("text", { x: "12", y: "4", fill: "#fff", "font-size": "10", "font-weight": "700" });
         label.textContent = layer === "wind"
           ? `Vent ${data.value.toFixed(0)} nd · de ${Math.round(data.direction) % 360}°`
           : layer === "swell"
-            ? `Vagues Hs ${data.value.toFixed(1)} m · de ${Math.round(data.direction) % 360}°`
+            ? `Hs ${data.value.toFixed(1)} m · ${data.period.toFixed(0)} s · de ${Math.round(data.direction) % 360}°`
             : `Courant ${(data.value / 1.852).toFixed(1)} nd · vers ${Math.round(data.direction) % 360}°`;
         group.appendChild(label);
         svg.appendChild(group);
@@ -3003,6 +3096,7 @@
       updateWeatherTimeline();
       updateWeatherStatus();
       renderOverlay();
+      loadWaves(500);
     });
     $("#weather-play").addEventListener("click", () => {
       if (weather.playTimer) {
@@ -3012,6 +3106,9 @@
       }
       if (Number($("#weather-timeline").value) >= 120) $("#weather-timeline").value = "0";
       weather.playTimer = setInterval(() => {
+        // Attend les vagues et limite les appels pour respecter le quota Météo-France.
+        if (weather.swell && weather.layers.swell?.loading) return;
+        if (weather.swell && Date.now() - weather.waves.requestedAt < 4000) return;
         const nextHour = Number($("#weather-timeline").value) + 1;
         if (nextHour > 120) {
           stopWeatherPlayback();
@@ -3021,11 +3118,16 @@
           updateWeatherTimeline();
           updateWeatherStatus();
           renderOverlay();
+          loadWaves();
         }
       }, 700);
       updateWeatherTimeline();
     });
-    $("#weather-refresh").addEventListener("click", () => scheduleWeather(true));
+    $("#weather-refresh").addEventListener("click", () => {
+      weather.waves.cache.clear();
+      weather.waves.meta = null;
+      scheduleWeather(true);
+    });
     $("#coordinate-format").value = settings.format;
     $("#distance-unit").value = settings.unit;
     $("#seamark-toggle").checked = settings.seamarks;

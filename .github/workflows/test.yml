@@ -18,5 +18,9 @@ jobs:
           node-version: 22
       - name: Vérifier la syntaxe
         run: node --check app.js && node --check sw.js
+      - name: Installer les dépendances de test
+        run: npm ci --ignore-scripts
+      - name: Tester la fonction des vagues WW3
+        run: npm run test:ww3-waves
       - name: Tester la connexion et le mode hors ligne
         run: node --test tests/auth.test.js
