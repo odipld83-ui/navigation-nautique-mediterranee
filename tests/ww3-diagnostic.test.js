@@ -47,6 +47,31 @@ test("refuse les documents incomplets, mal formés ou avec DTD", async () => {
   ]) assert.throws(() => parseCatalog(input));
 });
 
+test("nettoie le secret et décrit la clé sans l'exposer", async () => {
+  const { cleanApiKey, handleRequest } = await load();
+  assert.deepEqual(cleanApiKey(" \r\n aaa.bbb.ccc \n"), { key: "aaa.bbb.ccc", hadBearer: false });
+  assert.deepEqual(cleanApiKey("\nBearer aaa.bbb.ccc\r\n"), { key: "aaa.bbb.ccc", hadBearer: true });
+  assert.deepEqual(cleanApiKey("Bearerabc"), { key: "Bearerabc", hadBearer: false });
+  assert.deepEqual(cleanApiKey(undefined), { key: "", hadBearer: false });
+
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const response = await handleRequest(new Request("https://example.test"), " Bearer aaa.bbb.ccc\n", async (_url, init) => {
+      assert.equal(init.headers.apikey, "aaa.bbb.ccc");
+      return new Response("Invalid Credentials", { status: 401 });
+    });
+    const body = await response.text();
+    assert.ok(!body.includes("aaa.bbb.ccc"));
+    const { key_length, bearer_prefix, jwt_format } = JSON.parse(body);
+    assert.deepEqual({ key_length, bearer_prefix, jwt_format }, { key_length: 11, bearer_prefix: "oui", jwt_format: "oui" });
+    const blank = await handleRequest(new Request("https://example.test"), " \n", async () => { throw Error("fetch inattendu"); });
+    assert.equal(blank.status, 503);
+  } finally {
+    console.error = original;
+  }
+});
+
 test("erreurs amont détaillées sans exposition du secret", async () => {
   const { handleRequest } = await load();
   const request = new Request("https://example.test/ww3-diagnostic");
@@ -68,7 +93,8 @@ test("erreurs amont détaillées sans exposition du secret", async () => {
     const diagnostic = await failing.json();
     assert.deepEqual(diagnostic, {
       error: "Catalogue Météo-France indisponible", upstream_status: 403,
-      content_type: "application/json", excerpt: "Invalid API Key"
+      content_type: "application/json", excerpt: "Invalid API Key",
+      key_length: secret.length, bearer_prefix: "non", jwt_format: "non"
     });
     assert.deepEqual(logs.at(-1), ["Diagnostic WW3", diagnostic]);
     assert.ok(!JSON.stringify(logs).includes(secret));

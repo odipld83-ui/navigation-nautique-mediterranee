@@ -57,6 +57,8 @@ Cette fonction temporaire ne modifie pas l’application et ne fournit aucune pr
 
 En cas d'erreur HTTP amont, la réponse et les journaux indiquent le statut, le type MIME et un extrait limité aux messages d'erreur reconnus ; les autres contenus sont masqués pour protéger les secrets.
 
+Avant l’appel, les espaces et retours à la ligne autour du secret, ainsi qu’un éventuel préfixe `Bearer `, sont retirés. Les erreurs indiquent sans exposer la clé : `key_length` (longueur après nettoyage), `bearer_prefix` et `jwt_format` (`oui`/`non`).
+
 Depuis un téléphone :
 
 1. Sur GitHub, dans cette branche, ouvrez `supabase/functions/ww3-diagnostic/index.ts`, puis copiez tout son contenu.

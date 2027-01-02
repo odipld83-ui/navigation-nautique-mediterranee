@@ -95,18 +95,32 @@ function safeContentType(value: string | null, apiKey: string): string | null {
   return type;
 }
 
-export async function handleRequest(request: Request, apiKey: string | undefined, fetcher: typeof fetch = fetch): Promise<Response> {
+export function cleanApiKey(raw: string | undefined): { key: string; hadBearer: boolean } {
+  const trimmed = (raw ?? "").trim();
+  const prefix = trimmed.match(/^Bearer\s+/i);
+  return { key: prefix ? trimmed.slice(prefix[0].length) : trimmed, hadBearer: prefix !== null };
+}
+
+export async function handleRequest(request: Request, secret: string | undefined, fetcher: typeof fetch = fetch): Promise<Response> {
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const reply = (value: unknown, status: number) => new Response(JSON.stringify(value), { status, headers });
   if (request.method !== "GET") return reply({ error: "Méthode non autorisée" }, 405);
+  const { key: apiKey, hadBearer } = cleanApiKey(secret);
+  const parts = apiKey.split(".");
+  const keyInfo = {
+    key_length: apiKey.length,
+    bearer_prefix: hadBearer ? "oui" : "non",
+    jwt_format: parts.length === 3 && parts.every(Boolean) ? "oui" : "non"
+  };
+  const invalidCatalog = { error: "Catalogue Météo-France indisponible ou invalide", ...keyInfo };
   if (!apiKey) {
-    const error = { error: "Secret METEO_FRANCE_API_KEY absent" };
+    const error = { error: "Secret METEO_FRANCE_API_KEY absent", ...keyInfo };
     console.error("Diagnostic WW3", error);
     return reply(error, 503);
   }
   if (cached && cached.expires > Date.now()) {
     return JSON.stringify(cached.value).includes(apiKey)
-      ? reply({ error: "Catalogue Météo-France indisponible ou invalide" }, 502)
+      ? reply(invalidCatalog, 502)
       : reply(cached.value, 200);
   }
   try {
@@ -127,7 +141,8 @@ export async function handleRequest(request: Request, apiKey: string | undefined
         error: "Catalogue Météo-France indisponible",
         upstream_status: response.status,
         content_type: safeContentType(response.headers.get("content-type"), apiKey),
-        excerpt
+        excerpt,
+        ...keyInfo
       };
       console.error("Diagnostic WW3", error);
       return reply(error, 502);
@@ -139,7 +154,7 @@ export async function handleRequest(request: Request, apiKey: string | undefined
     cached = { value, expires: Date.now() + cacheDuration };
     return reply(value, 200);
   } catch {
-    return reply({ error: "Catalogue Météo-France indisponible ou invalide" }, 502);
+    return reply(invalidCatalog, 502);
   }
 }
 
