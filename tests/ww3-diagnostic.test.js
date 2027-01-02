@@ -47,16 +47,43 @@ test("refuse les documents incomplets, mal formés ou avec DTD", async () => {
   ]) assert.throws(() => parseCatalog(input));
 });
 
-test("seul l’amont reçoit la clé ; les erreurs restent génériques", async () => {
+test("erreurs amont détaillées sans exposition du secret", async () => {
   const { handleRequest } = await load();
   const request = new Request("https://example.test/ww3-diagnostic");
-  const secret = "secret-de-test";
-  const failing = await handleRequest(request, secret, async (_url, init) => {
-    assert.equal(init.headers.apikey, secret);
-    return new Response(secret, { status: 403 });
-  });
-  assert.equal(failing.status, 502);
-  assert.ok(!(await failing.text()).includes(secret));
+  const secret = "secret-de-test&xyz";
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => logs.push(args);
+  try {
+    const missing = await handleRequest(request, undefined, async () => { throw Error("fetch inattendu"); });
+    assert.equal(missing.status, 503);
+    assert.equal((await missing.json()).error, "Secret METEO_FRANCE_API_KEY absent");
+    const failing = await handleRequest(request, secret, async (_url, init) => {
+      assert.equal(init.headers.apikey, secret);
+      return new Response(JSON.stringify({ message: "Invalid API Key", apikey: secret }), {
+        status: 403, headers: { "content-type": "application/json; charset=utf-8" }
+      });
+    });
+    assert.equal(failing.status, 502);
+    const diagnostic = await failing.json();
+    assert.deepEqual(diagnostic, {
+      error: "Catalogue Météo-France indisponible", upstream_status: 403,
+      content_type: "application/json", excerpt: "Invalid API Key"
+    });
+    assert.deepEqual(logs.at(-1), ["Diagnostic WW3", diagnostic]);
+    assert.ok(!JSON.stringify(logs).includes(secret));
+    const reflected = await handleRequest(request, secret, async () =>
+      new Response(`Unknown failure ${encodeURIComponent(secret)} apikey: ${secret}`, {
+        status: 500, headers: { "content-type": `text/${secret}` }
+      }));
+    const result = await reflected.json();
+    assert.equal(result.excerpt, "[contenu masqué]");
+    assert.equal(result.content_type, null);
+    assert.ok(!JSON.stringify(result).includes(secret));
+    assert.ok(!JSON.stringify(logs).includes(secret));
+  } finally {
+    console.error = original;
+  }
   const echoed = await handleRequest(request, secret, async () => new Response(xml.replace("Direction", secret)));
   assert.equal(echoed.status, 502);
   assert.ok(!(await echoed.text()).includes(secret));

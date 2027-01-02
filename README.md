@@ -55,6 +55,8 @@ Après une première connexion au compte et le chargement de la session sur l’
 
 Cette fonction temporaire ne modifie pas l’application et ne fournit aucune prévision. Elle consulte le catalogue WCS Météo-France avec le secret serveur `METEO_FRANCE_API_KEY`. Elle renvoie les identifiants, titres et réseaux, sans la clé.
 
+En cas d'erreur HTTP amont, la réponse et les journaux indiquent le statut, le type MIME et un extrait limité aux messages d'erreur reconnus ; les autres contenus sont masqués pour protéger les secrets.
+
 Depuis un téléphone :
 
 1. Sur GitHub, dans cette branche, ouvrez `supabase/functions/ww3-diagnostic/index.ts`, puis copiez tout son contenu.

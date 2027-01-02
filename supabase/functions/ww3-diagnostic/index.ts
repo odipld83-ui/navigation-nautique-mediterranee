@@ -66,11 +66,44 @@ async function readLimited(response: Response): Promise<string> {
   }
 }
 
+async function errorExcerpt(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "", size = 0;
+  try {
+    while (size < 4096) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = value.subarray(0, 4096 - size);
+      size += chunk.length;
+      text += decoder.decode(chunk, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    await reader.cancel();
+  }
+  const known = /\b(?:invalid api key|invalid credentials|invalid token|missing authentication token|authentication failed|unauthorized|forbidden|not found|no matching resource found|too many requests|rate limit exceeded|service unavailable|internal server error|access denied|subscription not found|90\d{4})\b/gi;
+  return [...text.matchAll(known)].slice(0, 3).map(match => match[0]).join(" · ") || "[contenu masqué]";
+}
+
+function safeContentType(value: string | null, apiKey: string): string | null {
+  const type = value?.split(";", 1)[0].trim().toLowerCase() || "";
+  if (!/^[a-z0-9!#$&^_.+-]{1,60}\/[a-z0-9!#$&^_.+-]{1,60}$/.test(type)
+    || /apikey|authorization|token|secret/.test(type)
+    || type.includes(apiKey.toLowerCase())) return null;
+  return type;
+}
+
 export async function handleRequest(request: Request, apiKey: string | undefined, fetcher: typeof fetch = fetch): Promise<Response> {
   const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
   const reply = (value: unknown, status: number) => new Response(JSON.stringify(value), { status, headers });
   if (request.method !== "GET") return reply({ error: "Méthode non autorisée" }, 405);
-  if (!apiKey) return reply({ error: "Secret Météo-France non configuré" }, 503);
+  if (!apiKey) {
+    const error = { error: "Secret METEO_FRANCE_API_KEY absent" };
+    console.error("Diagnostic WW3", error);
+    return reply(error, 503);
+  }
   if (cached && cached.expires > Date.now()) {
     return JSON.stringify(cached.value).includes(apiKey)
       ? reply({ error: "Catalogue Météo-France indisponible ou invalide" }, 502)
@@ -82,7 +115,23 @@ export async function handleRequest(request: Request, apiKey: string | undefined
       redirect: "error",
       signal: AbortSignal.timeout(15000)
     });
-    if (!response.ok) return reply({ error: "Catalogue Météo-France indisponible" }, 502);
+    if (!response.ok) {
+      let excerpt = "[contenu illisible]";
+      try {
+        excerpt = await errorExcerpt(response);
+      } catch {
+        // The upstream status remains useful even when its body cannot be read.
+      }
+      if (excerpt.toLowerCase().includes(apiKey.toLowerCase())) excerpt = "[contenu masqué]";
+      const error = {
+        error: "Catalogue Météo-France indisponible",
+        upstream_status: response.status,
+        content_type: safeContentType(response.headers.get("content-type"), apiKey),
+        excerpt
+      };
+      console.error("Diagnostic WW3", error);
+      return reply(error, 502);
+    }
     const xml = await readLimited(response);
     if (xml.includes(apiKey)) throw new Error("Réponse non exploitable");
     const value = parseCatalog(xml);
